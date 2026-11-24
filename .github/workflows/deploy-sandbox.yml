@@ -1,0 +1,95 @@
+name: Deploy sandbox dev
+
+on:
+  push:
+    branches: [feat/aws-sandbox-dev]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sandbox-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/feat/aws-sandbox-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      AWS_INSTANCE_ID: ${{ vars.AWS_INSTANCE_ID }}
+      AWS_DEPLOY_BUCKET: ${{ vars.AWS_DEPLOY_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate target
+        run: |
+          test -n "$AWS_REGION"
+          test -n "$AWS_ROLE_ARN"
+          [[ "$AWS_INSTANCE_ID" =~ ^i-[0-9a-f]+$ ]]
+          [[ "$AWS_DEPLOY_BUCKET" =~ ^[a-z0-9][a-z0-9.-]+$ ]]
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Test backend
+        working-directory: backend
+        run: |
+          npm ci
+          npm run lint
+          npm test -- --run
+      - name: Build release
+        run: |
+          docker build --tag "taskpro:$GITHUB_SHA" .
+          mkdir release
+          docker save "taskpro:$GITHUB_SHA" | gzip > release/image.tar.gz
+          cp deploy/init-db.sh deploy/compose.yml deploy/deploy.sh deploy/watchdog.sh deploy/taskpro-watchdog.service deploy/taskpro-watchdog.timer release/
+          tar -C release -czf release.tar.gz .
+          echo "RELEASE_CHECKSUM=$(sha256sum release.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: taskpro-${{ github.run_id }}
+      - name: Upload and deploy
+        run: |
+          aws s3 cp release.tar.gz "s3://$AWS_DEPLOY_BUCKET/releases/$GITHUB_SHA/release.tar.gz" --only-show-errors
+          python3 - <<'PY'
+          import json, os
+          sha = os.environ['GITHUB_SHA']
+          bucket = os.environ['AWS_DEPLOY_BUCKET']
+          checksum = os.environ['RELEASE_CHECKSUM']
+          directory = f'/opt/taskpro/releases/{sha}'
+          command = '\n'.join([
+              'set -eu',
+              f'mkdir -p {directory}',
+              f'aws s3 cp s3://{bucket}/releases/{sha}/release.tar.gz {directory}/release.tar.gz --only-show-errors',
+              f'cd {directory}',
+              f'echo "{checksum}  release.tar.gz" | sha256sum --check --status',
+              'tar -xzf release.tar.gz',
+              f'bash deploy.sh {sha}',
+          ])
+          with open('ssm-parameters.json', 'w') as output:
+              json.dump({'commands': [command], 'executionTimeout': ['900']}, output)
+          PY
+          command_id=$(aws ssm send-command --instance-ids "$AWS_INSTANCE_ID" --document-name AWS-RunShellScript --parameters file://ssm-parameters.json --timeout-seconds 900 --query 'Command.CommandId' --output text)
+          echo "SSM command: $command_id" >> "$GITHUB_STEP_SUMMARY"
+          for attempt in $(seq 1 180); do
+            status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$AWS_INSTANCE_ID" --query Status --output text 2>/dev/null || true)
+            case "$status" in
+              Success) break ;;
+              Failed|Cancelled|TimedOut|Cancelling)
+                aws ssm get-command-invocation --command-id "$command_id" --instance-id "$AWS_INSTANCE_ID" --query '{status:Status,output:StandardOutputContent,error:StandardErrorContent}'
+                exit 1
+                ;;
+            esac
+            sleep 5
+          done
+          test "$status" = Success
+          public_ip=$(aws ec2 describe-instances --instance-ids "$AWS_INSTANCE_ID" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
+          printf 'Deployed `%s` to http://%s\n' "$GITHUB_SHA" "$public_ip" >> "$GITHUB_STEP_SUMMARY"

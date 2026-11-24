@@ -73,7 +73,9 @@ export class AuthController {
   private get accessCookieOptions(): CookieOptions {
     return {
       httpOnly: true,
-      secure: this.config.get('NODE_ENV', { infer: true }) === 'production',
+      secure:
+        this.config.get('NODE_ENV', { infer: true }) === 'production' &&
+        this.config.get('SANDBOX_ALLOW_HTTP', { infer: true }) !== 'true',
       sameSite: 'strict',
       path: '/api',
     };
@@ -82,7 +84,9 @@ export class AuthController {
   private get refreshCookieOptions(): CookieOptions {
     return {
       httpOnly: true,
-      secure: this.config.get('NODE_ENV', { infer: true }) === 'production',
+      secure:
+        this.config.get('NODE_ENV', { infer: true }) === 'production' &&
+        this.config.get('SANDBOX_ALLOW_HTTP', { infer: true }) !== 'true',
       sameSite: 'strict',
       path: '/api/auth',
     };

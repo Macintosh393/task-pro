@@ -86,6 +86,21 @@ describe('AuthController', () => {
       authService.login.mockResolvedValue(tokens);
     });
 
+    it.each([
+      [undefined, true],
+      ['false', true],
+      ['true', false],
+    ])('requires explicit sandbox HTTP opt-in %s for production cookies', async (flag, secure) => {
+      configService = createMockConfigService({ NODE_ENV: 'production', SANDBOX_ALLOW_HTTP: flag });
+      controller = new AuthController(
+        authService as unknown as AuthService,
+        configService as unknown as ConfigService<EnvironmentVariables, true>,
+      );
+      await controller.login(loginDto, res as unknown as Response);
+      expect(res.cookie).toHaveBeenNthCalledWith(1, 'accessToken', 'access-jwt', expect.objectContaining({ secure }));
+      expect(res.cookie).toHaveBeenNthCalledWith(2, 'refreshToken', 'refresh-jwt', expect.objectContaining({ secure }));
+    });
+
     it('should return user and set both accessToken and refreshToken cookies on response', async () => {
       const result = await controller.login(loginDto, res as unknown as Response);
 

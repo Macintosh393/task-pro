@@ -1,0 +1,7 @@
+[Unit]
+Description=Check TaskPro API health
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/taskpro/watchdog.sh
