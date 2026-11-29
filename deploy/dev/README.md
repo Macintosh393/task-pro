@@ -1,5 +1,7 @@
 # Dev на EC2
 
+Архітектуру, причини вибору та обмеження Dev описано в [ADR-003](../../frontend/docs/adr/003-aws-dev-single-ec2.md). Цей документ містить операційні кроки.
+
 Гілка `feat/aws-personal-dev` запускає `.github/workflows/deploy-dev.yml` після push. Workflow збирає frontend і backend у Docker image на GitHub runner, завантажує архів до приватного S3 bucket і викликає SSM document `TaskProDevDeploy`.
 
 Workflow містить ARN CI role і ID Dev instance. Це ідентифікатори ресурсів, не секрети. OIDC trust дозволяє тільки `repo:Macintosh393@148985898/task-pro@1407543598:ref:refs/heads/feat/aws-personal-dev`. CI role потребує запису лише в `dev/releases/`, запуску лише погодженого SSM document на одному Dev instance та читання результату команди. AWS credentials у репозиторії немає. Після відтворення EC2 треба оновити ID у workflow та resource ARN у CI policy.

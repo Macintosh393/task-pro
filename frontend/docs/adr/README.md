@@ -6,3 +6,4 @@
 | --- | --- | --- |
 | [001](001-storybook-shared-ui-foundations.md) | Storybook і спільна UI-основа | Draft |
 | [002](002-separate-login-and-signup.md) | Залишити сторінки й форми входу та реєстрації окремими | Proposed |
+| [003](003-aws-dev-single-ec2.md) | Розмістити Dev на одному EC2 з Docker Compose | Proposed |
