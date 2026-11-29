@@ -30,6 +30,6 @@ curl --fail --show-error https://dev.task-pro.click/api/health
 curl --fail --show-error https://PUBLIC_IP/api/health
 ```
 
-Обидва endpoints мають повертати HTTP 204 з довіреним TLS certificate. Workflow перевіряє їх після deployment. До першого deployment домену DNS має вказувати на EC2, щоб ACME validation дійшла до Caddy. У браузері перевірити реєстрацію, login, `/home` та logout. Поточний main містить auth/profile і sidebar; backend API дошок, колонок та карток ще не входять у цей release.
+Обидва endpoints мають повертати HTTP 204 з довіреним TLS certificate. Workflow перевіряє їх після deployment. До першого deployment домену DNS має вказувати на EC2, щоб ACME validation дійшла до Caddy. У браузері перевірити реєстрацію, login, `/home` та logout. Склад release визначає commit гілки `development`, з якого запущено workflow.
 
 Після stop/start EC2 публічна IP може змінитися. Boot services оновлюють `PUBLIC_IP` і відтворюють proxy для IP endpoint. DNS автоматично не оновлюється: у Namecheap потрібно вручну змінити `A` record `dev` на нову IPv4 та дочекатися поширення запису. Не додавати `AAAA`, поки сервер не має налаштованого публічного IPv6. Доменний URL лишається тим самим; до оновлення DNS можна користуватися новим IP endpoint. DDNS credentials та Elastic IP не використовуються. Reboot без stop/start зазвичай зберігає IP. Видалення EC2 з root disk знищує дані БД і локальний dump.
