@@ -56,7 +56,7 @@ it('keeps the theme surface for a board without background', () => {
   expect(section().getAttribute('style')).toBeNull();
 });
 
-it('shows an empty board with only Add another column', () => {
+it('shows an empty board canvas with only Add another column', () => {
   const onAddColumn = vi.fn();
   act(() =>
     dom.root.render(
@@ -67,7 +67,9 @@ it('shows an empty board with only Add another column', () => {
     ),
   );
   expect(dom.host.querySelectorAll('.workspace-column')).toHaveLength(0);
-  expect(buttons().map((item) => item.textContent)).toEqual(['Add another column']);
+  expect(
+    [...dom.host.querySelectorAll('.workspace-canvas button')].map((item) => item.textContent),
+  ).toEqual(['Add another column']);
   act(() => button('Add another column').click());
   expect(onAddColumn).toHaveBeenCalledOnce();
 });
@@ -142,12 +144,12 @@ it('offers a way back for an unknown board and a retry for failures', () => {
   const onBack = vi.fn();
   act(() => dom.root.render(<WorkspaceBoard activeBoard={{ status: 'not-found', onBack }} />));
   expect(heading()).toBe('Board not found');
-  act(() => dom.host.querySelector('button')!.click());
+  act(() => button('Back to workspace').click());
   expect(onBack).toHaveBeenCalledOnce();
 
   const onRetry = vi.fn();
   act(() => dom.root.render(<WorkspaceBoard activeBoard={{ status: 'error', onRetry }} />));
   expect(dom.host.querySelector('[role="alert"]')).not.toBeNull();
-  act(() => dom.host.querySelector('button')!.click());
+  act(() => button('Try again').click());
   expect(onRetry).toHaveBeenCalledOnce();
 });
