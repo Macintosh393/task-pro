@@ -42,7 +42,7 @@ EC2 має тип `t3.micro`, Amazon Linux 2023, encrypted root volume `gp3` н�
 flowchart LR
     browser["Браузер"] -->|"DNS dev.task-pro.click"| dns["Namecheap DNS<br/>A → public IPv4"]
     browser -->|"HTTPS 443"| caddy
-    github["GitHub Actions<br/>feature branch"] -->|"OIDC"| role["CI role"]
+    github["GitHub Actions<br/>development"] -->|"OIDC"| role["CI role"]
     role -->|"Запис release"| s3["Приватний S3<br/>dev/releases/"]
     role -->|"SHA та checksum"| ssm["Фіксований SSM document"]
     subgraph ec2["EC2 t3.micro · public subnet · окрема SG"]
@@ -70,7 +70,7 @@ PostgreSQL data та Caddy certificates зберігаються в Docker volum
 
 ### Deployment і доступи
 
-[Workflow](../../../.github/workflows/deploy-dev.yml) запускається після push у `feat/aws-personal-dev`. Він перевіряє backend, збирає image, пакує release за повним commit SHA та завантажує архів у приватний S3 prefix. S3 забороняє public access і незашифрований транспорт; lifecycle видаляє release archives через два дні.
+[Workflow](../../../.github/workflows/deploy-dev.yml) запускається після оновлення `development` через push або merge. Feature branches не запускають Dev deployment. Він перевіряє backend, збирає image, пакує release за повним commit SHA та завантажує архів у приватний S3 prefix. S3 забороняє public access і незашифрований транспорт; lifecycle видаляє release archives через два дні.
 
 GitHub отримує короткочасну сесію CI role через OIDC. Trust перевіряє audience `sts.amazonaws.com` і точний immutable repository subject цієї гілки. CI role може записувати лише release prefix, викликати визначений SSM document на одному Dev instance та читати результат команди. `DescribeInstances` дозволений у вибраному Region для отримання поточної IP. CI не створює інфраструктуру й не змінює IAM. Instance role має доступ SSM та читання release prefix.
 

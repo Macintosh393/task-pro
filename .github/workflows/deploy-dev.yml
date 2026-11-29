@@ -2,7 +2,7 @@ name: Deploy dev
 
 on:
   push:
-    branches: [feat/aws-personal-dev]
+    branches: [development]
 
 permissions:
   contents: read
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/feat/aws-personal-dev'
+    if: github.ref == 'refs/heads/development'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
