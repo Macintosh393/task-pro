@@ -45,9 +45,11 @@
 
 | Параметр | Значення |
 | --- | --- |
-| Хостинг frontend | AWS; зібраний frontend віддаватиме NestJS. Конкретний сервіс ще не обрано |
-| Хостинг backend | AWS; NestJS API та production frontend в одному застосунку. Конкретний сервіс і розміщення PostgreSQL ще не обрані |
+| Хостинг frontend | Dev: зібраний frontend віддає NestJS на одному AWS EC2 через Caddy HTTPS proxy |
+| Хостинг backend | Dev: NestJS і PostgreSQL 18 у Docker Compose на тому самому EC2; Stage/Prod ще не розгорнуті |
 | Хмарне сховище | Не визначено. Перед реалізацією avatar потрібно уточнити вимогу до Cloudinary; AWS storage не обрано як заміну |
+
+Реалізовану Dev архітектуру, deployment через GitHub Actions і SSM, доступи та обмеження описано в [ADR-003](frontend/docs/adr/003-aws-dev-single-ec2.md). Документ має статус `proposed` до командного review. [Операційні кроки Dev](deploy/dev/README.md).
 
 ## Знання команди
 

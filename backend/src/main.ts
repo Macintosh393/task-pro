@@ -5,15 +5,19 @@ import { AppModule } from './app.module.js';
 import type { EnvironmentVariables } from './config/environment-variables.js';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { join } from 'node:path';
+import { configureFrontend } from './frontend.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.setGlobalPrefix('api');
 
-  app.enableCors({
-    origin: true,
-    credentials: true,
-  });
+  const config = app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
+  if (config.get('NODE_ENV', { infer: true }) !== 'production') {
+    app.enableCors({ origin: true, credentials: true });
+  }
+  configureFrontend(app, join(import.meta.dirname, '../public'));
 
   app.use(cookieParser());
   app.useGlobalPipes(
@@ -36,7 +40,6 @@ async function bootstrap() {
   const documentFactory = () => SwaggerModule.createDocument(app, documentConfig);
   SwaggerModule.setup('docs', app, documentFactory, { swaggerOptions: { persistAuthorization: true } });
 
-  const config = app.get<ConfigService<EnvironmentVariables, true>>(ConfigService);
   await app.listen(config.get('PORT', { infer: true }));
 }
 await bootstrap();
