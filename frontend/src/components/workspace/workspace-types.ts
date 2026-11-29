@@ -3,6 +3,7 @@ import type { BoardBackground, BoardIcon } from '../ui';
 export interface WorkspaceUser {
   username: string;
   email: string;
+  avatarUrl?: string | null;
 }
 
 export interface WorkspaceBoard {
@@ -73,4 +74,6 @@ export interface WorkspaceViewProps extends Omit<WorkspaceBoardActions, 'onCreat
   onOpenHelp?: () => void;
   onLogout?: () => void | Promise<void>;
   logoutPending?: boolean;
+  onEditProfile?: () => void;
+  onOpenFilters?: () => void;
 }

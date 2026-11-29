@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { EditProfileModal } from '../../features/auth/components/EditProfileModal';
 import { useAuth } from '../../features/auth';
 import {
   boardIdSchema,
@@ -26,6 +27,7 @@ export function HomePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
   const [creating, setCreating] = useState(false);
   // Remembers the board the modal was opened for, so switching boards closes it.
   const [addingColumnTo, setAddingColumnTo] = useState<string | null>(null);
@@ -89,7 +91,11 @@ export function HomePage() {
   return (
     <>
       <WorkspaceView
-        user={{ username: user?.username || 'User', email: user?.email ?? '' }}
+        user={{
+          username: user?.username || 'User',
+          email: user?.email ?? '',
+          avatarUrl: user?.avatarUrl,
+        }}
         boards={boardsQuery.data ?? []}
         boardsStatus={boardsStatus}
         activeBoardId={boardId ?? null}
@@ -102,6 +108,7 @@ export function HomePage() {
         }}
         onLogout={handleLogout}
         logoutPending={loggingOut}
+        onEditProfile={() => setEditingProfile(true)}
       />
       {/* Rendered after WorkspaceView so the drawer closes before the modal opens. */}
       <CreateBoardModal
@@ -121,6 +128,9 @@ export function HomePage() {
           onClose={() => setAddingColumnTo(null)}
           onCreated={() => setAddingColumnTo(null)}
         />
+      )}
+      {editingProfile && user && (
+        <EditProfileModal user={user} onClose={() => setEditingProfile(false)} />
       )}
     </>
   );

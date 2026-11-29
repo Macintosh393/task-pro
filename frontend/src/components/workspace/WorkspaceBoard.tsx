@@ -2,12 +2,13 @@ import type { CSSProperties } from 'react';
 import { getBoardBackgroundImage } from './board-backgrounds';
 import { WorkspaceColumns } from './board/WorkspaceColumns';
 import { WorkspaceEmptyState } from './board/WorkspaceEmptyState';
-import { Button } from '../ui';
+import { Button, Icon } from '../ui';
 import { cn } from '../ui/cn';
 import type { WorkspaceActiveBoard, WorkspaceBoardActions } from './workspace-types';
 
 export interface WorkspaceBoardProps extends WorkspaceBoardActions {
   activeBoard?: WorkspaceActiveBoard;
+  onOpenFilters?: () => void;
 }
 
 const idleBoard: WorkspaceActiveBoard = { status: 'idle' };
@@ -37,6 +38,7 @@ export function WorkspaceBoard({
   onEditColumn = noop,
   onDeleteColumn = noop,
   onAddCard = noop,
+  onOpenFilters,
 }: WorkspaceBoardProps) {
   const idle = activeBoard.status === 'idle';
   const image =
@@ -70,7 +72,7 @@ export function WorkspaceBoard({
       ) : (
         <div
           className={cn(
-            'workspace-board__heading shrink-0 pb-[26px] min-[1440px]:pb-2',
+            'workspace-board__heading flex min-w-0 items-start justify-between gap-4 shrink-0 pb-[26px] min-[1440px]:pb-2',
             sidePadding,
           )}
         >
@@ -83,10 +85,23 @@ export function WorkspaceBoard({
               />
             </div>
           ) : (
-            <h1 className="m-0 text-sm/6 font-medium wrap-anywhere min-[768px]:text-lg/7">
+            <h1
+              title={headingFor(activeBoard)}
+              className="m-0 min-w-0 truncate text-sm/6 font-medium tracking-[-0.02em] min-[768px]:text-lg/7"
+            >
               {headingFor(activeBoard)}
             </h1>
           )}
+          <Button
+            variant="ghost"
+            size="small"
+            onClick={onOpenFilters}
+            disabled={activeBoard.status !== 'ready' || !onOpenFilters}
+            className="-mt-2 shrink-0 gap-2 border-0 px-0 text-primary/80 disabled:bg-transparent disabled:text-primary/80"
+          >
+            <Icon name="filter" size={16} />
+            Filters
+          </Button>
         </div>
       )}
       <div

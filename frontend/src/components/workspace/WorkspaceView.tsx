@@ -30,11 +30,17 @@ export function WorkspaceView({
   onEditColumn,
   onDeleteColumn,
   onAddCard,
+  onEditProfile,
+  onOpenFilters,
 }: WorkspaceViewProps) {
   return (
     <AppShell
       header={({ menuButtonProps }) => (
-        <WorkspaceHeader user={user} menuButtonProps={menuButtonProps} />
+        <WorkspaceHeader
+          user={user}
+          menuButtonProps={menuButtonProps}
+          onEditProfile={onEditProfile}
+        />
       )}
       sidebar={({ closeNavigation }) => (
         <WorkspaceSidebar
@@ -66,6 +72,7 @@ export function WorkspaceView({
         onEditColumn={onEditColumn}
         onDeleteColumn={onDeleteColumn}
         onAddCard={onAddCard}
+        onOpenFilters={onOpenFilters}
       />
     </AppShell>
   );
