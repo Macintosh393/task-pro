@@ -1,0 +1,88 @@
+name: Deploy dev
+
+on:
+  push:
+    branches: [feat/aws-personal-dev]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: personal-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/feat/aws-personal-dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      AWS_REGION: eu-north-1
+      AWS_ACCOUNT_ID: '571485067159'
+      AWS_INSTANCE_ID: i-0104498b7ff765b31
+      AWS_DEPLOY_BUCKET: taskpro-dev-deploy-571485067159-eu-north-1
+      AWS_DEPLOY_DOCUMENT: TaskProDevDeploy
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate target
+        run: |
+          [[ "$AWS_INSTANCE_ID" =~ ^i-[0-9a-f]+$ ]]
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Test backend
+        working-directory: backend
+        run: |
+          npm ci
+          npm run lint
+          npm test -- --run
+      - name: Build release
+        run: |
+          docker build --tag "taskpro:$GITHUB_SHA" .
+          mkdir release
+          docker save "taskpro:$GITHUB_SHA" | gzip > release/image.tar.gz
+          cp deploy/dev/{init-db.sh,compose.yml,Caddyfile,deploy.sh,watchdog.sh,taskpro-watchdog.service,taskpro-watchdog.timer} release/
+          tar -C release -czf release.tar.gz .
+          echo "RELEASE_CHECKSUM=$(sha256sum release.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::571485067159:role/TaskProDevGitHubDeploy
+          aws-region: eu-north-1
+          allowed-account-ids: '571485067159'
+          role-session-name: taskpro-${{ github.run_id }}
+      - name: Upload and deploy
+        run: |
+          test "$(aws sts get-caller-identity --query Account --output text)" = "$AWS_ACCOUNT_ID"
+          aws s3 cp release.tar.gz "s3://$AWS_DEPLOY_BUCKET/dev/releases/$GITHUB_SHA.tar.gz" --only-show-errors
+          python3 - <<'PYTHON'
+          import json, os
+          with open('ssm-parameters.json', 'w') as output:
+              json.dump({'CommitSha': [os.environ['GITHUB_SHA']], 'ReleaseChecksum': [os.environ['RELEASE_CHECKSUM']]}, output)
+          PYTHON
+          command_id=$(aws ssm send-command --instance-ids "$AWS_INSTANCE_ID" --document-name "$AWS_DEPLOY_DOCUMENT" --parameters file://ssm-parameters.json --timeout-seconds 900 --query 'Command.CommandId' --output text)
+          echo "SSM command: $command_id" >> "$GITHUB_STEP_SUMMARY"
+          for attempt in $(seq 1 180); do
+            status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$AWS_INSTANCE_ID" --query Status --output text 2>/dev/null || true)
+            case "$status" in
+              Success) break ;;
+              Failed|Cancelled|TimedOut|Cancelling)
+                aws ssm get-command-invocation --command-id "$command_id" --instance-id "$AWS_INSTANCE_ID" --query '{status:Status,output:StandardOutputContent,error:StandardErrorContent}'
+                exit 1
+                ;;
+            esac
+            sleep 5
+          done
+          test "$status" = Success
+          public_ip=$(aws ec2 describe-instances --instance-ids "$AWS_INSTANCE_ID" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
+          for attempt in $(seq 1 60); do
+            status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "https://$public_ip/api/health" || true)
+            [[ "$status" == 204 ]] && break
+            sleep 5
+          done
+          test "$status" = 204
+          printf 'Deployed `%s` to https://%s\n' "$GITHUB_SHA" "$public_ip" >> "$GITHUB_STEP_SUMMARY"
