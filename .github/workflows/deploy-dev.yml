@@ -53,7 +53,6 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::571485067159:role/TaskProDevGitHubDeploy
           aws-region: eu-north-1
-          allowed-account-ids: '571485067159'
           role-session-name: taskpro-${{ github.run_id }}
       - name: Upload and deploy
         run: |
