@@ -6,7 +6,9 @@
 
 Workflow містить ARN CI role і ID Dev instance. Це ідентифікатори ресурсів, не секрети. OIDC trust дозволяє тільки `repo:Macintosh393@148985898/task-pro@1407543598:ref:refs/heads/feat/aws-personal-dev`. CI role потребує запису лише в `dev/releases/`, запуску лише погодженого SSM document на одному Dev instance та читання результату команди. AWS credentials у репозиторії немає. Після відтворення EC2 треба оновити ID у workflow та resource ARN у CI policy.
 
-На сервері Docker Compose запускає PostgreSQL 18, застосунок і Caddy 2.11.9. Публічні порти лише 80 та 443. API на host доступний через `127.0.0.1:3000`; PostgreSQL не публікує порт. Caddy отримує short-lived Let's Encrypt certificate для публічної IP та поновлює його автоматично. Сертифікати і БД мають окремі persistent volumes. Login cookies залишаються `Secure`.
+Основна адреса Dev: https://dev.task-pro.click. Домен `task-pro.click` зареєстрований у Namecheap; DNS record `A` для host `dev` має вказувати на поточну публічну IPv4 EC2. Apex домену та Stage не використовуються цим deployment.
+
+На сервері Docker Compose запускає PostgreSQL 18, застосунок і Caddy 2.11.9. Публічні порти лише 80 та 443. API на host доступний через `127.0.0.1:3000`; PostgreSQL не публікує порт. Caddy автоматично отримує та поновлює довірений certificate для `dev.task-pro.click`, перенаправляє HTTP на HTTPS. IP endpoint лишається запасним із власним short-lived Let's Encrypt certificate. Сертифікати і БД мають окремі persistent volumes. Login cookies залишаються `Secure`.
 
 Bootstrap створює `/opt/taskpro/.env` з правами `0600` і такими значеннями:
 
@@ -24,9 +26,10 @@ Systemd timer перевіряє API щохвилини. Після трьох �
 Перевірка після deployment:
 
 ```sh
+curl --fail --show-error https://dev.task-pro.click/api/health
 curl --fail --show-error https://PUBLIC_IP/api/health
 ```
 
-Очікується HTTP 204 з довіреним TLS certificate. Workflow також перевіряє цей endpoint. У браузері перевірити реєстрацію, login, `/home` та logout. Поточний main містить auth/profile і sidebar; backend API дошок, колонок та карток ще не входять у цей release.
+Обидва endpoints мають повертати HTTP 204 з довіреним TLS certificate. Workflow перевіряє їх після deployment. До першого deployment домену DNS має вказувати на EC2, щоб ACME validation дійшла до Caddy. У браузері перевірити реєстрацію, login, `/home` та logout. Поточний main містить auth/profile і sidebar; backend API дошок, колонок та карток ще не входять у цей release.
 
-Після stop/start EC2 публічна IP може змінитися. Bootstrap має оновити `PUBLIC_IP` перед запуском Compose; інакше треба оновити її вручну через SSM і відтворити proxy. Reboot без stop/start зазвичай зберігає IP. Видалення EC2 з root disk знищує дані БД і локальний dump.
+Після stop/start EC2 публічна IP може змінитися. Boot services оновлюють `PUBLIC_IP` і відтворюють proxy для IP endpoint. DNS автоматично не оновлюється: у Namecheap потрібно вручну змінити `A` record `dev` на нову IPv4 та дочекатися поширення запису. Не додавати `AAAA`, поки сервер не має налаштованого публічного IPv6. Доменний URL лишається тим самим; до оновлення DNS можна користуватися новим IP endpoint. DDNS credentials та Elastic IP не використовуються. Reboot без stop/start зазвичай зберігає IP. Видалення EC2 з root disk знищує дані БД і локальний dump.

@@ -23,6 +23,7 @@ jobs:
       AWS_INSTANCE_ID: i-0104498b7ff765b31
       AWS_DEPLOY_BUCKET: taskpro-dev-deploy-571485067159-eu-north-1
       AWS_DEPLOY_DOCUMENT: TaskProDevDeploy
+      DEV_HOST: dev.task-pro.click
     steps:
       - uses: actions/checkout@v4
       - name: Validate target
@@ -78,10 +79,12 @@ jobs:
           done
           test "$status" = Success
           public_ip=$(aws ec2 describe-instances --instance-ids "$AWS_INSTANCE_ID" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
-          for attempt in $(seq 1 60); do
-            status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "https://$public_ip/api/health" || true)
-            [[ "$status" == 204 ]] && break
-            sleep 5
+          for host in "$DEV_HOST" "$public_ip"; do
+            for attempt in $(seq 1 60); do
+              status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "https://$host/api/health" || true)
+              [[ "$status" == 204 ]] && break
+              sleep 5
+            done
+            test "$status" = 204
           done
-          test "$status" = 204
-          printf 'Deployed `%s` to https://%s\n' "$GITHUB_SHA" "$public_ip" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Deployed `%s` to https://%s (IP fallback: https://%s)\n' "$GITHUB_SHA" "$DEV_HOST" "$public_ip" >> "$GITHUB_STEP_SUMMARY"

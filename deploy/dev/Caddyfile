@@ -11,3 +11,7 @@
 	}
 	reverse_proxy app:3000
 }
+
+dev.task-pro.click {
+	reverse_proxy app:3000
+}

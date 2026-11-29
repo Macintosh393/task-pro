@@ -11,13 +11,13 @@ decision-makers:
 
 TaskPro потребує доступного через HTTPS Dev середовища з deployment із GitHub. Frontend і NestJS збираються в один image; PostgreSQL має зберігати дані між deployment та перезапусками сервера. Поточна конфігурація працює в окремому AWS проєкті в `eu-north-1` на Free Plan.
 
-Цей ADR описує реалізовану конфігурацію Dev та причини її вибору. Статус `proposed` зберігається до командного review документа. Узгоджений напрям для Stage і Prod передбачає окремий EC2 для кожного середовища в тому самому AWS проєкті. Вони ще не розгорнуті; деталі цього ADR стосуються лише перевіреного Dev. Реєстратор домену, придбання домену та перехід на Paid Plan залишаються окремими рішеннями.
+Цей ADR описує реалізовану конфігурацію Dev та причини її вибору. Статус `proposed` зберігається до командного review документа. Узгоджений напрям для Stage і Prod передбачає окремий EC2 для кожного середовища в тому самому AWS проєкті. Вони ще не розгорнуті; деталі цього ADR стосуються лише перевіреного Dev. Для Dev використано піддомен `dev.task-pro.click` придбаного у Namecheap домену `task-pro.click`. Перехід на Paid Plan залишається окремим рішенням; domain integration не потребує зміни поточного AWS plan.
 
 ## Підстави рішення
 
 1. Обмежити кількість постійно запущених ресурсів і витрати на Dev.
 2. Збирати застосунок на GitHub runner, щоб невеликий EC2 виконував лише готовий release.
-3. Зберегти HTTPS і `Secure` cookies без купівлі домену.
+3. Зберегти HTTPS і `Secure` cookies для домену Dev та запасного IP endpoint.
 4. Деплоїти через короткочасні AWS credentials та SSM без публічного SSH.
 5. Зберігати дані PostgreSQL під час redeploy та відновлювати застосунок після зависання.
 
@@ -40,13 +40,14 @@ EC2 має тип `t3.micro`, Amazon Linux 2023, encrypted root volume `gp3` н�
 
 ```mermaid
 flowchart LR
-    browser["Браузер"] -->|"HTTPS 443"| caddy
+    browser["Браузер"] -->|"DNS dev.task-pro.click"| dns["Namecheap DNS<br/>A → public IPv4"]
+    browser -->|"HTTPS 443"| caddy
     github["GitHub Actions<br/>feature branch"] -->|"OIDC"| role["CI role"]
     role -->|"Запис release"| s3["Приватний S3<br/>dev/releases/"]
     role -->|"SHA та checksum"| ssm["Фіксований SSM document"]
     subgraph ec2["EC2 t3.micro · public subnet · окрема SG"]
         launcher["Deployment launcher"] --> compose["Docker Compose"]
-        compose --> caddy["Caddy<br/>IP certificate"]
+        compose --> caddy["Caddy<br/>Domain та IP certificates"]
         compose --> app["NestJS + frontend<br/>host binding: 127.0.0.1:3000"]
         compose --> db["PostgreSQL 18<br/>порт лише всередині Docker"]
         caddy -->|"Docker app:3000"| app
@@ -61,11 +62,11 @@ flowchart LR
 
 ### Runtime та HTTPS
 
-[Compose](../../../deploy/dev/compose.yml) запускає три сервіси. NestJS віддає API і зібраний frontend; host port 3000 прив'язаний до `127.0.0.1`. PostgreSQL 18 доступний лише контейнерам. Caddy 2.11.9 приймає зовнішній трафік, перенаправляє HTTP на HTTPS і отримує довірений короткоживучий Let's Encrypt certificate для публічної IPv4. Login cookies залишаються `Secure`.
+[Compose](../../../deploy/dev/compose.yml) запускає три сервіси. NestJS віддає API і зібраний frontend; host port 3000 прив'язаний до `127.0.0.1`. PostgreSQL 18 доступний лише контейнерам. Caddy 2.11.9 приймає зовнішній трафік на `dev.task-pro.click`, перенаправляє HTTP на HTTPS та автоматично отримує й поновлює довірений domain certificate. DNS record `A` у Namecheap вказує на публічну IPv4 EC2. Окремий IP endpoint із короткоживучим Let's Encrypt certificate лишається запасним. Login cookies залишаються `Secure`.
 
 PostgreSQL data та Caddy certificates зберігаються в Docker volumes на root EBS. Bootstrap створює `/opt/taskpro/.env` з правами `0600` та окремими випадковими паролями БД і JWT secret. Секрети не входять до Git, image чи release archive.
 
-Після stop/start EC2 публічна IPv4 може змінитися. Boot service оновлює `PUBLIC_IP` через IMDSv2 перед Docker. Наступний service відтворює proxy з оновленим environment; Caddy отримує сертифікат для нової адреси. Користувачам потрібен новий URL. Постійна адреса або домен потребуватимуть окремого рішення.
+Після stop/start EC2 публічна IPv4 може змінитися. Boot service оновлює `PUBLIC_IP` через IMDSv2 перед Docker. Наступний service відтворює proxy з оновленим environment; Caddy отримує сертифікат для нової адреси. DNS record `A` для `dev` потрібно оновити вручну в Namecheap. Доменний URL лишається незмінним, а до поширення DNS доступний новий IP endpoint. DDNS credentials та Elastic IP не використовуються; apex домену та Stage цим рішенням не налаштовуються.
 
 ### Deployment і доступи
 
@@ -75,7 +76,7 @@ GitHub отримує короткочасну сесію CI role через OID
 
 SSM document приймає лише commit SHA з 40 hex символів та SHA-256 checksum з 64 hex символів. Launcher завантажує архів із фіксованого bucket/prefix, звіряє checksum, перевіряє шляхи архіву й запускає release script. Одночасні deployment серіалізовані. Push у дозволену гілку є правом розгорнути код на Dev, тому обмеження IAM не замінює review цього коду.
 
-[Deployment script](../../../deploy/dev/deploy.sh) завантажує image, запускає TypeORM migrations і очікує здоровий API перед оновленням поточного release. Workflow завершується успішно після зовнішнього HTTPS health check з HTTP 204. Старі release archives та невикористані images прибираються, щоб не заповнювати диск. Provisioning IAM, EC2, S3 і bootstrap виконано окремо; workflow використовує вже створені ресурси.
+[Deployment script](../../../deploy/dev/deploy.sh) завантажує image, запускає TypeORM migrations і очікує здоровий API перед оновленням поточного release. Workflow завершується успішно після зовнішніх HTTPS health checks домену та поточної IP з HTTP 204. Старі release archives та невикористані images прибираються, щоб не заповнювати диск. Provisioning IAM, EC2, S3 і bootstrap виконано окремо; workflow використовує вже створені ресурси.
 
 ### Відновлення та дані
 
@@ -93,13 +94,13 @@ Docker перезапускає процеси, які завершилися, �
 
 ## Наслідки та перегляд рішення
 
-Dev має один сервер, один deployment workflow і довірений HTTPS без купленого домену. Збірка не конкурує із застосунком за ресурси EC2. OIDC усуває потребу в постійних AWS access keys для CI.
+Dev має один сервер, один deployment workflow, домен у зовнішнього реєстратора та довірений HTTPS для домену й запасної IP адреси. Збірка не конкурує із застосунком за ресурси EC2. OIDC усуває потребу в постійних AWS access keys для CI.
 
-EC2 і root EBS є єдиними точками відмови. CPU credits, RAM і 8 GiB диска обмежують навантаження та розмір release; swap не замінює RAM. Видалення інстанса з root volume знищить БД та локальний dump. Зміна IP змінює URL і потребує нового сертифіката. Сертифікати потребують працездатного автоматичного поновлення та доступності ACME validation на публічних портах.
+EC2 і root EBS є єдиними точками відмови. CPU credits, RAM і 8 GiB диска обмежують навантаження та розмір release; swap не замінює RAM. Видалення інстанса з root volume знищить БД та локальний dump. Зміна IP потребує ручного оновлення DNS та нового IP certificate; доменний URL лишається незмінним. Сертифікати потребують працездатного автоматичного поновлення та доступності ACME validation на публічних портах.
 
 Free Plan і credits не означають відсутність вартості ресурсів. Налаштований AWS Budget надсилає сповіщення; він не вимикає цей Dev після досягнення суми. Окремий автоматичний механізм обмеження витрат цим deployment не реалізований.
 
-Переглядаємо рішення перед додаванням Stage/Prod, вимог до резервного копіювання та доступності, постійного домену або після вичерпання можливостей поточного інстанса. Перехід на Paid Plan та купівля домену не є частиною цього ADR.
+Переглядаємо рішення перед додаванням Stage/Prod, вимог до резервного копіювання та доступності, автоматичного оновлення DNS або після вичерпання можливостей поточного інстанса. Перехід на Paid Plan не є частиною цього ADR.
 
 ## Перевірка під час реалізації
 
@@ -110,5 +111,7 @@ Free Plan і credits не означають відсутність вартос
 - Повторний deployment зберігає користувачів та їхні IDs у PostgreSQL.
 - Контрольований SIGSTOP основного Node process призводить до unhealthy state; штатний watchdog перезапускає app і health відновлюється без ручного втручання. Окреме повернення HTTP 500 цим тестом не перевірялося.
 - Normal stop/start того самого EC2 зберігає EBS і користувачів. Нова IP автоматично оновлюється в proxy, а зовнішній HTTPS з новим довіреним сертифікатом працює без redeploy.
+
+Інтеграцію домену перевіряємо окремо: DNS `A` має збігатися з поточною EC2 IP, HTTPS certificate має містити `dev.task-pro.click`, HTTP має перенаправляти на HTTPS, health має повертати 204. Реєстрація та login на домені мають працювати з `Secure` cookies; запасний IP endpoint має лишатися доступним.
 
 Ці перевірки підтверджують Dev сценарії, але не доводять високої доступності чи відновлення після втрати EBS. Операційні кроки та поточні параметри deployment описані в [Dev README](../../../deploy/dev/README.md).
