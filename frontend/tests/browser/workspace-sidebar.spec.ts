@@ -52,16 +52,18 @@ for (const [theme, colors] of Object.entries(themes)) {
       'background-color',
       colors.indicator,
     );
-    await expect(active.getByRole('button', { name: /^Edit / })).toHaveCSS('display', 'flex');
+    await expect(active.getByRole('button', { name: /^Edit / })).toHaveCSS('width', '24px');
 
     await expect(inactive).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(inactiveSelect).toHaveCSS('color', colors.label);
-    await expect(edit).toHaveCSS('display', 'none');
+    await expect(edit).toHaveCSS('width', '0px');
+    await expect(edit).toHaveCSS('opacity', '0');
 
     await inactive.hover();
     await expect(inactive).toHaveCSS('background-color', colors.hover);
     await expect(inactiveSelect).toHaveCSS('color', colors.text);
-    await expect(edit).toHaveCSS('display', 'flex');
+    await expect(edit).toHaveCSS('width', '24px');
+    await expect(edit).toHaveCSS('opacity', '1');
     await edit.hover();
     await expect(edit).toHaveCSS('color', colors.text);
 
@@ -69,7 +71,15 @@ for (const [theme, colors] of Object.entries(themes)) {
     await inactiveSelect.focus();
     await page.keyboard.press('Tab');
     await expect(edit).toBeFocused();
-    await expect(edit).toHaveCSS('display', 'flex');
+    await expect(edit).toHaveCSS('width', '24px');
+
+    // Hidden actions stay focusable, so a script (e.g. a closing modal) can return focus.
+    await page.mouse.move(0, 0);
+    await edit.blur();
+    await expect(edit).toHaveCSS('width', '0px');
+    await edit.focus();
+    await expect(edit).toBeFocused();
+    await expect(edit).toHaveCSS('width', '24px');
 
     const help = page.getByRole('button', { name: 'Need help?' });
     await expect(help).toHaveCSS('color', colors.helpText);

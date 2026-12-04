@@ -4,6 +4,7 @@ import { QueryFailedError, Repository, type EntityManager } from 'typeorm';
 import { BoardsService } from './boards.service.js';
 import { Board } from './entities/board.entity.js';
 import { CreateBoardDto } from './dto/create-board.dto.js';
+import { UpdateBoardDto } from './dto/update-board.dto.js';
 
 describe('BoardsService', () => {
   let service: BoardsService;
@@ -12,6 +13,7 @@ describe('BoardsService', () => {
     save: ReturnType<typeof vi.fn>;
     find: ReturnType<typeof vi.fn>;
     findOne: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
   };
 
   const userId = '11111111-1111-4111-8111-111111111111';
@@ -25,6 +27,7 @@ describe('BoardsService', () => {
       save: vi.fn((board: Board) => Promise.resolve({ ...board, id: boardId })),
       find: vi.fn(),
       findOne: vi.fn(),
+      update: vi.fn(),
     };
 
     service = new BoardsService(repository as unknown as Repository<Board>);
@@ -176,6 +179,80 @@ describe('BoardsService', () => {
       expect(message).toBe('Board not found');
       expect(message).not.toContain(boardId);
       expect(message).not.toContain(userId);
+    });
+  });
+
+  describe('update()', () => {
+    const update = (data: Partial<UpdateBoardDto>): UpdateBoardDto => Object.assign(new UpdateBoardDto(), data);
+    const stored = { id: boardId, userId, title: 'Renamed', icon: 'star', background: 'bg-02' } as Board;
+
+    beforeEach(() => {
+      repository.update.mockResolvedValue({ affected: 1 });
+      repository.findOne.mockResolvedValue(stored);
+    });
+
+    it('updates only the sent fields, scoped by board id and owner', async () => {
+      await service.update(userId, boardId, update({ title: 'Renamed' }));
+
+      expect(repository.update).toHaveBeenCalledExactlyOnceWith({ id: boardId, userId }, { title: 'Renamed' });
+    });
+
+    it('sends every field when all three are present', async () => {
+      await service.update(userId, boardId, update({ title: 'Renamed', icon: 'star', background: 'bg-02' }));
+
+      expect(repository.update).toHaveBeenCalledWith(
+        { id: boardId, userId },
+        { title: 'Renamed', icon: 'star', background: 'bg-02' },
+      );
+    });
+
+    it('ignores fields that are present on the dto but undefined', async () => {
+      await service.update(userId, boardId, update({ icon: 'star', title: undefined, background: undefined }));
+
+      expect(repository.update).toHaveBeenCalledWith({ id: boardId, userId }, { icon: 'star' });
+    });
+
+    it('returns the board as stored after the update', async () => {
+      await expect(service.update(userId, boardId, update({ title: 'Renamed' }))).resolves.toBe(stored);
+      expect(repository.findOne).toHaveBeenCalledWith({ where: { id: boardId, userId } });
+    });
+
+    it('never writes the owner, even if the dto carries an owner-like field', async () => {
+      const tampered = Object.assign(update({ title: 'Renamed' }), { userId: 'someone-else' });
+
+      await service.update(userId, boardId, tampered);
+
+      expect(repository.update).toHaveBeenCalledWith({ id: boardId, userId }, { title: 'Renamed' });
+    });
+
+    it('throws NotFoundException without reading when no own board matched', async () => {
+      repository.update.mockResolvedValue({ affected: 0 });
+
+      await expect(service.update(userId, boardId, update({ title: 'Renamed' }))).rejects.toThrow(
+        new NotFoundException('Board not found'),
+      );
+      expect(repository.findOne).not.toHaveBeenCalled();
+    });
+
+    it('with nothing to change, skips the UPDATE but still checks ownership', async () => {
+      await expect(service.update(userId, boardId, update({}))).resolves.toBe(stored);
+      expect(repository.update).not.toHaveBeenCalled();
+
+      repository.findOne.mockResolvedValue(null);
+      await expect(service.update(userId, boardId, update({}))).rejects.toThrow(NotFoundException);
+    });
+
+    it('answers 404 when the board disappears between the update and the read', async () => {
+      repository.findOne.mockResolvedValue(null);
+
+      await expect(service.update(userId, boardId, update({ title: 'Renamed' }))).rejects.toThrow(NotFoundException);
+    });
+
+    it('rethrows database errors unchanged', async () => {
+      const failure = new QueryFailedError('UPDATE', [], new Error('connection lost'));
+      repository.update.mockRejectedValue(failure);
+
+      await expect(service.update(userId, boardId, update({ title: 'Renamed' }))).rejects.toBe(failure);
     });
   });
 });

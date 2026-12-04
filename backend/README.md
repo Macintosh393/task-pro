@@ -114,6 +114,7 @@ npm run start:dev
 - `POST /api/boards` приймає `title` (обов’язковий, після trim 1–255 символів), `icon` та `background`. Повертає HTTP 201 з дошкою.
 - `GET /api/boards` повертає лише власні дошки від найстаріших до найновіших (`createdAt`, далі `id`); порожній список — `[]`.
 - `GET /api/boards/:id` повертає власну дошку. Чужий або неіснуючий `id` дає однакову відповідь HTTP 404 `Board not found`; `id`, що не є UUID, — HTTP 400.
+- `PATCH /api/boards/:id` змінює `title`, `icon` і `background` власної дошки (усі поля необов’язкові; надіслані перевіряються так само, як при створенні, `null` — HTTP 400). Неприслані поля не змінюються; порожнє тіло повертає дошку без змін. Повертає HTTP 200 з оновленою дошкою; порядок у списку не змінюється. Чужий або неіснуючий `id` — HTTP 404 `Board not found`, `id`, що не є UUID, — HTTP 400.
 
 Відповідь: `{ id, title, icon, background, createdAt, updatedAt }` (у БД — колонки `iconId` та `backgroundId`).
 

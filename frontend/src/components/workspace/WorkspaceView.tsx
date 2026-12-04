@@ -56,7 +56,11 @@ export function WorkspaceView({
             onSelectBoard(board);
             closeNavigation();
           }}
-          onEditBoard={onEditBoard}
+          onEditBoard={(board) => {
+            // Like Create, the drawer gives way to the Edit board modal.
+            closeNavigation();
+            onEditBoard(board);
+          }}
           onDeleteBoard={onDeleteBoard}
           onRetryBoards={onRetryBoards}
           onOpenHelp={onOpenHelp}

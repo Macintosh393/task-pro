@@ -8,6 +8,7 @@ import {
   boardQueryOptions,
   boardsQueryOptions,
   CreateBoardModal,
+  EditBoardModal,
   isBoardNotFound,
 } from '../../features/boards';
 import { AddColumnModal, columnsQueryOptions } from '../../features/columns';
@@ -29,6 +30,9 @@ export function HomePage() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [creating, setCreating] = useState(false);
+  // Only the id: the modal always edits the board as it is in the list now, and closes
+  // by itself if that board disappears.
+  const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
   // Remembers the board the modal was opened for, so switching boards closes it.
   const [addingColumnTo, setAddingColumnTo] = useState<string | null>(null);
 
@@ -45,6 +49,8 @@ export function HomePage() {
     ...columnsQueryOptions(userId, validBoardId ? boardId : ''),
     enabled: Boolean(userId) && validBoardId,
   });
+
+  const editingBoard = boardsQuery.data?.find((board) => board.id === editingBoardId) ?? null;
 
   const boardsStatus: WorkspaceBoardsStatus =
     boardsQuery.status === 'pending'
@@ -102,6 +108,7 @@ export function HomePage() {
         activeBoard={activeBoard}
         onCreateBoard={() => setCreating(true)}
         onSelectBoard={(board) => void navigate({ to: '/home', search: { boardId: board.id } })}
+        onEditBoard={(board) => setEditingBoardId(board.id)}
         onRetryBoards={() => void boardsQuery.refetch()}
         onAddColumn={() => {
           if (validBoardId) setAddingColumnTo(boardId);
@@ -119,6 +126,12 @@ export function HomePage() {
           setCreating(false);
           void navigate({ to: '/home', search: { boardId: board.id } });
         }}
+      />
+      <EditBoardModal
+        board={editingBoard}
+        userId={userId}
+        onClose={() => setEditingBoardId(null)}
+        onSaved={() => setEditingBoardId(null)}
       />
       {validBoardId && (
         <AddColumnModal
