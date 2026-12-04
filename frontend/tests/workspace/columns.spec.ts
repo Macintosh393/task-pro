@@ -45,6 +45,8 @@ async function mockColumnsApi(page: Page, titles: string[] = []) {
     failList: false,
     createError: null as null | { status: number; json: unknown },
     abortCreate: false,
+    updateError: null as null | { status: number; json: unknown },
+    abortUpdate: false,
   };
   await page.route('**/api/users/me', (route) => route.fulfill({ status: 200, json: user }));
   await page.route('**/api/auth/refresh', (route) => route.fulfill({ status: 401, json: {} }));
@@ -76,6 +78,17 @@ async function mockColumnsApi(page: Page, titles: string[] = []) {
       status: 200,
       json: [...columns].sort((a, b) => a.position - b.position),
     });
+  });
+  await page.route('**/api/boards/*/columns/*', async (route: Route) => {
+    const request = route.request();
+    if (request.method() !== 'PATCH') return route.fallback();
+    if (state.abortUpdate) return route.abort('connectionrefused');
+    if (state.updateError) return route.fulfill(state.updateError);
+    const id = new URL(request.url()).pathname.split('/').pop();
+    const column = columns.find((item) => item.id === id);
+    if (!column) return route.fulfill({ status: 404, json: { message: 'Column not found' } });
+    column.title = (request.postDataJSON() as { title: string }).title.trim();
+    return route.fulfill({ status: 200, json: column });
   });
   return state;
 }
@@ -167,6 +180,74 @@ test('column API errors keep the form and its value', async ({ page }) => {
   await modal.getByRole('button', { name: 'Add' }).click();
   await expect(modal).toBeHidden();
   await expect.poll(() => columnTitles(page)).toEqual(['To Do', 'Review']);
+});
+
+test('Edit renames a column in place and the new title survives a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockColumnsApi(page, ['To Do', 'In progress', 'Done']);
+  await openBoard(page);
+
+  const edit = page.getByRole('button', { name: 'Edit column In progress' });
+  await edit.click();
+  const modal = page.getByRole('dialog', { name: 'Edit column' });
+  await expect(modal).toBeVisible();
+  expect((await modal.boundingBox())?.width).toBe(350);
+  const title = modal.getByRole('textbox', { name: 'Title' });
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue('In progress');
+  await expect(modal.getByRole('button', { name: 'Edit' })).toBeVisible();
+
+  await title.fill('   ');
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal.getByText('Title is required')).toBeVisible();
+
+  await title.fill('  Doing ');
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit column Doing' })).toBeFocused();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do', 'Doing', 'Done']);
+
+  await page.reload();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do', 'Doing', 'Done']);
+
+  // Opening another column starts from that column's own title, not the last input.
+  await page.getByRole('button', { name: 'Edit column Done' }).click();
+  await expect(modal.getByRole('textbox', { name: 'Title' })).toHaveValue('Done');
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  expect(await columnTitles(page)).toEqual(['To Do', 'Doing', 'Done']);
+});
+
+test('rename API errors keep the input and the old title on the board', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockColumnsApi(page, ['To Do', 'Done']);
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Edit column To Do' }).click();
+  const modal = page.getByRole('dialog', { name: 'Edit column' });
+  const title = modal.getByRole('textbox', { name: 'Title' });
+
+  state.updateError = {
+    status: 404,
+    json: { message: 'Column not found', error: 'Not Found', statusCode: 404 },
+  };
+  await title.fill('Backlog');
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal.getByRole('alert')).toHaveText('Column not found');
+  await expect(title).toHaveValue('Backlog');
+
+  state.updateError = null;
+  state.abortUpdate = true;
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal.getByRole('alert')).toHaveText(
+    'Could not rename the column. Please try again.',
+  );
+  await expect(title).toHaveValue('Backlog');
+  expect(await columnTitles(page)).toEqual(['To Do', 'Done']);
+
+  state.abortUpdate = false;
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal).toBeHidden();
+  await expect.poll(() => columnTitles(page)).toEqual(['Backlog', 'Done']);
 });
 
 test('a failed column load recovers with Try again', async ({ page }) => {
@@ -292,7 +373,7 @@ const addColumnColors = {
 };
 
 for (const theme of ['dark', 'light', 'violet'] as const) {
-  test(`columns and Add column modal accessibility in ${theme}`, async ({ page }) => {
+  test(`columns, Add column and Edit column modals accessibility in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await mockColumnsApi(page, ['To Do', 'In progress', 'Done']);
     await openBoard(page);
@@ -306,6 +387,10 @@ for (const theme of ['dark', 'light', 'violet'] as const) {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.getByRole('button', { name: 'Add another column' }).click();
     await expect(page.getByRole('dialog', { name: 'Add column' })).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Edit column Done' }).click();
+    await expect(page.getByRole('dialog', { name: 'Edit column' })).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 }

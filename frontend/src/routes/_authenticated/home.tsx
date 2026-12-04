@@ -10,11 +10,12 @@ import {
   CreateBoardModal,
   isBoardNotFound,
 } from '../../features/boards';
-import { AddColumnModal, columnsQueryOptions } from '../../features/columns';
+import { AddColumnModal, columnsQueryOptions, EditColumnModal } from '../../features/columns';
 import { WorkspaceView } from '../../components/workspace/WorkspaceView';
 import type {
   WorkspaceActiveBoard,
   WorkspaceBoardsStatus,
+  WorkspaceColumn,
   WorkspaceColumnsState,
 } from '../../components/workspace/workspace-types';
 
@@ -31,6 +32,11 @@ export function HomePage() {
   const [creating, setCreating] = useState(false);
   // Remembers the board the modal was opened for, so switching boards closes it.
   const [addingColumnTo, setAddingColumnTo] = useState<string | null>(null);
+  // Same for Edit column: the column is only edited on the board it was opened from.
+  const [editingColumn, setEditingColumn] = useState<{
+    boardId: string;
+    column: WorkspaceColumn;
+  } | null>(null);
 
   const boardsQuery = useQuery({ ...boardsQueryOptions(userId), enabled: Boolean(userId) });
   const validBoardId = boardId !== undefined && boardIdSchema.safeParse(boardId).success;
@@ -106,6 +112,9 @@ export function HomePage() {
         onAddColumn={() => {
           if (validBoardId) setAddingColumnTo(boardId);
         }}
+        onEditColumn={(column) => {
+          if (validBoardId) setEditingColumn({ boardId, column });
+        }}
         onLogout={handleLogout}
         logoutPending={loggingOut}
         onEditProfile={() => setEditingProfile(true)}
@@ -127,6 +136,15 @@ export function HomePage() {
           boardId={boardId}
           onClose={() => setAddingColumnTo(null)}
           onCreated={() => setAddingColumnTo(null)}
+        />
+      )}
+      {validBoardId && (
+        <EditColumnModal
+          column={editingColumn?.boardId === boardId ? editingColumn.column : null}
+          userId={userId}
+          boardId={boardId}
+          onClose={() => setEditingColumn(null)}
+          onSaved={() => setEditingColumn(null)}
         />
       )}
       {editingProfile && user && (
