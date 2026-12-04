@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiUnauthorizedResponse,
@@ -40,5 +41,14 @@ export class BoardsController {
   @ApiNotFoundResponse({ description: 'Board does not exist or belongs to another user' })
   findOne(@CurrentUser('sub') userId: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<Board> {
     return this.boardsService.findOneOwnedOrFail(userId, id);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({ description: 'The board is deleted together with its columns and their cards' })
+  @ApiBadRequestResponse({ description: 'Board id is not a UUID' })
+  @ApiNotFoundResponse({ description: 'Board does not exist or belongs to another user' })
+  remove(@CurrentUser('sub') userId: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<void> {
+    return this.boardsService.remove(userId, id);
   }
 }

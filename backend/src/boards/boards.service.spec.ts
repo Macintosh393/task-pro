@@ -12,6 +12,7 @@ describe('BoardsService', () => {
     save: ReturnType<typeof vi.fn>;
     find: ReturnType<typeof vi.fn>;
     findOne: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
   };
 
   const userId = '11111111-1111-4111-8111-111111111111';
@@ -25,6 +26,7 @@ describe('BoardsService', () => {
       save: vi.fn((board: Board) => Promise.resolve({ ...board, id: boardId })),
       find: vi.fn(),
       findOne: vi.fn(),
+      delete: vi.fn(),
     };
 
     service = new BoardsService(repository as unknown as Repository<Board>);
@@ -176,6 +178,39 @@ describe('BoardsService', () => {
       expect(message).toBe('Board not found');
       expect(message).not.toContain(boardId);
       expect(message).not.toContain(userId);
+    });
+  });
+
+  describe('remove()', () => {
+    it('deletes with a single query scoped by board id and owner', async () => {
+      repository.delete.mockResolvedValue({ affected: 1, raw: [] });
+
+      await expect(service.remove(userId, boardId)).resolves.toBeUndefined();
+
+      expect(repository.delete).toHaveBeenCalledExactlyOnceWith({ id: boardId, userId });
+      expect(repository.findOne).not.toHaveBeenCalled();
+    });
+
+    it.each([0, null, undefined])(
+      'throws NotFoundException when no own board matched (affected = %s)',
+      async (affected) => {
+        repository.delete.mockResolvedValue({ affected, raw: [] });
+
+        const error: unknown = await service.remove(userId, boardId).then(
+          () => null,
+          (e: unknown) => e,
+        );
+
+        expect(error).toBeInstanceOf(NotFoundException);
+        expect((error as NotFoundException).message).toBe('Board not found');
+      },
+    );
+
+    it('rethrows database errors unchanged', async () => {
+      const failure = new QueryFailedError('DELETE', [], new Error('connection lost'));
+      repository.delete.mockRejectedValue(failure);
+
+      await expect(service.remove(userId, boardId)).rejects.toBe(failure);
     });
   });
 });
