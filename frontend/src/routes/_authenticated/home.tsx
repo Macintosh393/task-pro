@@ -9,6 +9,7 @@ import {
   boardsQueryOptions,
   CreateBoardModal,
   isBoardNotFound,
+  useBoardDeletion,
 } from '../../features/boards';
 import { AddColumnModal, columnsQueryOptions } from '../../features/columns';
 import { WorkspaceView } from '../../components/workspace/WorkspaceView';
@@ -44,6 +45,18 @@ export function HomePage() {
   const columnsQuery = useQuery({
     ...columnsQueryOptions(userId, validBoardId ? boardId : ''),
     enabled: Boolean(userId) && validBoardId,
+  });
+
+  // Deleting needs no confirmation; the board stays until the server confirms the delete.
+  // If it is the open board, the one that takes its place in the list opens instead.
+  const boardDeletion = useBoardDeletion(userId, async (deletedId, neighbour) => {
+    if (boardId?.toLowerCase() !== deletedId.toLowerCase()) return;
+    await navigate({
+      to: '/home',
+      search: neighbour ? { boardId: neighbour.id } : {},
+      // The deleted board's address would only lead to "not found" from history.
+      replace: true,
+    });
   });
 
   const boardsStatus: WorkspaceBoardsStatus =
@@ -96,12 +109,17 @@ export function HomePage() {
           email: user?.email ?? '',
           avatarUrl: user?.avatarUrl,
         }}
-        boards={boardsQuery.data ?? []}
+        boards={(boardsQuery.data ?? []).map((board) => ({
+          ...board,
+          deleting: boardDeletion.isDeleting(board.id),
+          deleteError: boardDeletion.errorFor(board.id),
+        }))}
         boardsStatus={boardsStatus}
         activeBoardId={boardId ?? null}
         activeBoard={activeBoard}
         onCreateBoard={() => setCreating(true)}
         onSelectBoard={(board) => void navigate({ to: '/home', search: { boardId: board.id } })}
+        onDeleteBoard={(board) => void boardDeletion.remove(board.id)}
         onRetryBoards={() => void boardsQuery.refetch()}
         onAddColumn={() => {
           if (validBoardId) setAddingColumnTo(boardId);

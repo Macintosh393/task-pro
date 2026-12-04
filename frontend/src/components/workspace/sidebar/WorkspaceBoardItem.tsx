@@ -19,14 +19,17 @@ export function WorkspaceBoardItem({
 }: WorkspaceBoardItemProps) {
   const actionClass = cn(
     'size-6 min-h-6 text-sidebar-label enabled:hover:text-sidebar focus-visible:outline-focus-ring-sidebar',
+    // A pending or failed delete keeps them shown: the spinner, then Delete to retry.
     !active &&
+      !board.deleting &&
+      !board.deleteError &&
       '[@media(hover:hover)]:hidden group-focus-within/row:inline-flex group-hover/row:inline-flex',
   );
 
   return (
     <li
       className={cn(
-        'group/row relative flex min-h-12 items-center gap-1 px-5 min-[768px]:px-6',
+        'group/row relative flex min-h-12 flex-wrap items-center gap-1 px-5 min-[768px]:px-6',
         active
           ? 'bg-surface-sidebar-selected'
           : 'focus-within:bg-surface-sidebar-hover hover:bg-surface-sidebar-hover',
@@ -61,9 +64,18 @@ export function WorkspaceBoardItem({
         icon="trash"
         iconSize={16}
         aria-label={`Delete ${board.title}`}
+        loading={board.deleting}
         className={actionClass}
         onClick={() => onDelete(board)}
       />
+      {board.deleteError && (
+        <p
+          role="alert"
+          className="workspace-board-item__error m-0 mb-3 basis-full rounded-lg border border-action-danger bg-surface-sidebar-help p-2 text-xs font-medium wrap-anywhere text-sidebar-help"
+        >
+          {board.deleteError}
+        </p>
+      )}
       {active && (
         <span
           aria-hidden="true"

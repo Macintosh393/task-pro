@@ -15,3 +15,7 @@ export const createBoard = async (input: CreateBoardInput): Promise<Board> => {
   const response = await apiClient.post<Board>('/boards', input);
   return response.data;
 };
+
+export const deleteBoard = async (boardId: string): Promise<void> => {
+  await apiClient.delete(`/boards/${encodeURIComponent(boardId)}`);
+};

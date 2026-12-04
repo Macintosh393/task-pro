@@ -10,6 +10,10 @@ export interface WorkspaceBoard {
   id: string;
   title: string;
   icon: BoardIcon;
+  /** A delete request for this board is in flight. */
+  deleting?: boolean;
+  /** Why the last delete of this board failed; the board stays in the list. */
+  deleteError?: string;
 }
 
 export type WorkspaceBoardsStatus = 'loading' | 'ready' | 'error';

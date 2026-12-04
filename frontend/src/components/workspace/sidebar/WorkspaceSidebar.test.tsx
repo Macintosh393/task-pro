@@ -156,4 +156,59 @@ describe('WorkspaceSidebar', () => {
     render(createProps({ ...props, logoutPending: true }));
     expect(button('Log out').disabled).toBe(true);
   });
+
+  it('shows a pending delete on the Delete button and keeps the row', () => {
+    render(createProps({ boards: [boards[0], { ...boards[1], deleting: true }] }));
+    const pending = button('Delete Neon Light Project');
+    expect(pending.disabled).toBe(true);
+    expect(pending.getAttribute('aria-busy')).toBe('true');
+    expect(button('Delete Project office').disabled).toBe(false);
+    expect(dom.host.querySelectorAll('li')).toHaveLength(2);
+  });
+
+  it('shows a failed delete as an alert under its row', () => {
+    const props = createProps({
+      boards: [boards[0], { ...boards[1], deleteError: 'Internal server error' }],
+    });
+    render(props);
+    const rows = dom.host.querySelectorAll('li');
+    expect(rows[0].querySelector('[role="alert"]')).toBeNull();
+    expect(rows[1].querySelector('[role="alert"]')?.textContent).toBe('Internal server error');
+    click(button('Delete Neon Light Project'));
+    expect(props.onDeleteBoard).toHaveBeenCalledExactlyOnceWith(props.boards[1]);
+  });
+
+  it('moves focus from a deleted row to the board that took its place, else to Create', () => {
+    const third: WorkspaceBoard = { id: 'c', title: 'Third', icon: 'star' };
+    render(createProps({ boards: [...boards, third] }));
+    const focused = () => document.activeElement;
+    const remove = (remaining: WorkspaceBoard[]) => {
+      // The deleted row took its focused Delete button with it.
+      (document.activeElement as HTMLElement | null)?.blur();
+      render(createProps({ boards: remaining }));
+    };
+
+    button('Delete Neon Light Project').focus();
+    remove([boards[0], third]);
+    expect(focused()).toBe(button('Third'));
+
+    button('Delete Third').focus();
+    remove([boards[0]]);
+    expect(focused()).toBe(button('Project office'));
+
+    button('Delete Project office').focus();
+    remove([]);
+    expect(focused()).toBe(button('Create a new board'));
+  });
+
+  it('leaves focus alone when it is elsewhere or the list changes in another way', () => {
+    render(createProps({ boards }));
+    button('Need help?').focus();
+    render(createProps({ boards: [boards[0]] }));
+    expect(document.activeElement).toBe(button('Need help?'));
+
+    (document.activeElement as HTMLElement).blur();
+    render(createProps({ boards: [{ id: 'z', title: 'Other account', icon: 'star' }] }));
+    expect(document.activeElement).toBe(document.body);
+  });
 });
