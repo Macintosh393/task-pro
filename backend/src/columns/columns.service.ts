@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
 import { BoardsService } from '../boards/boards.service.js';
@@ -60,5 +60,20 @@ export class ColumnsService {
     }
 
     return columns;
+  }
+
+  async remove(userId: string, boardId: string, columnId: string): Promise<void> {
+    // A missing or foreign board answers "Board not found", as the other column routes do.
+    const board = await this.boardsService.findOneOwnedOrFail(userId, boardId);
+
+    // Scoped to the board that was just checked, so a column of another board, even one of the
+    // same user, is never deleted through this path. The column's cards go with it through
+    // their foreign key (ON DELETE CASCADE). The other columns keep their positions: the gap
+    // left behind does not change their order, and new columns still go after the highest one.
+    const { affected } = await this.dataSource.manager.delete(BoardColumn, { id: columnId, boardId: board.id });
+
+    if (!affected) {
+      throw new NotFoundException('Column not found');
+    }
   }
 }

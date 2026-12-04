@@ -6,6 +6,9 @@ import { getColumns } from '../api/columns.api';
 export const columnKeys = {
   list: (userId: string, boardId: string) =>
     [...boardKeys.detail(userId, boardId), 'columns'] as const,
+  /** Mutation key of column deletions, so pending ones can be read per board. */
+  deletion: (userId: string, boardId: string) =>
+    [...boardKeys.detail(userId, boardId), 'columns', 'delete'] as const,
 };
 
 export function columnsQueryOptions(userId: string, boardId: string) {

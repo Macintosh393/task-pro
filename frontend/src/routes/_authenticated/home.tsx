@@ -10,7 +10,7 @@ import {
   CreateBoardModal,
   isBoardNotFound,
 } from '../../features/boards';
-import { AddColumnModal, columnsQueryOptions } from '../../features/columns';
+import { AddColumnModal, columnsQueryOptions, useColumnDeletion } from '../../features/columns';
 import { WorkspaceView } from '../../components/workspace/WorkspaceView';
 import type {
   WorkspaceActiveBoard,
@@ -45,6 +45,8 @@ export function HomePage() {
     ...columnsQueryOptions(userId, validBoardId ? boardId : ''),
     enabled: Boolean(userId) && validBoardId,
   });
+  // Deleting needs no confirmation; the column stays until the server confirms the delete.
+  const columnDeletion = useColumnDeletion(userId, validBoardId ? boardId : '');
 
   const boardsStatus: WorkspaceBoardsStatus =
     boardsQuery.status === 'pending'
@@ -61,7 +63,14 @@ export function HomePage() {
       activeBoard = { status: 'not-found', onBack: openWorkspace };
     } else if (boardQuery.data) {
       const columns: WorkspaceColumnsState = columnsQuery.data
-        ? { status: 'ready', columns: columnsQuery.data }
+        ? {
+            status: 'ready',
+            columns: columnsQuery.data.map((column) => ({
+              ...column,
+              deleting: columnDeletion.isDeleting(column.id),
+              deleteError: columnDeletion.errorFor(column.id),
+            })),
+          }
         : columnsQuery.isError
           ? { status: 'error', onRetry: () => void columnsQuery.refetch() }
           : { status: 'loading' };
@@ -105,6 +114,9 @@ export function HomePage() {
         onRetryBoards={() => void boardsQuery.refetch()}
         onAddColumn={() => {
           if (validBoardId) setAddingColumnTo(boardId);
+        }}
+        onDeleteColumn={(column) => {
+          if (validBoardId) void columnDeletion.remove(column.id);
         }}
         onLogout={handleLogout}
         logoutPending={loggingOut}

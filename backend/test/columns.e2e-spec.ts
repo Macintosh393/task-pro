@@ -42,6 +42,7 @@ const roundTrip = () => new Promise<void>((resolve) => setImmediate(resolve));
  * - A board lookup with `lock` inside `transaction()` holds a per-board lock until the
  *   transaction ends, and the INSERT reads max(position) one round trip before writing,
  *   so concurrent creates collide on UQ_columns_board_position unless they take the lock.
+ * - `delete(BoardColumn, where)` removes the matching rows and reports `affected`.
  */
 function createFakeDataSource() {
   const boards: Board[] = [];
@@ -144,6 +145,13 @@ function createFakeDataSource() {
 
       return result.map((row) => Object.assign(new BoardColumn(), row));
     }),
+    delete: vi.fn(async (_entity: unknown, where: Where) => {
+      await roundTrip();
+      const doomed = columns.filter((row) => matches(row, where));
+      doomed.forEach((row) => columns.splice(columns.indexOf(row), 1));
+
+      return { raw: [], affected: doomed.length };
+    }),
   };
 
   const transaction = vi.fn(async (isolation: string, run: (m: object) => Promise<unknown>) => {
@@ -215,6 +223,10 @@ describe('ColumnsController (e2e)', () => {
       .set(bearer(sub))
       .send(body as object);
   const listColumns = (sub: string, boardId: string) => request(app.getHttpServer()).get(url(boardId)).set(bearer(sub));
+  const deleteColumn = (sub: string, boardId: string, columnId: string) =>
+    request(app.getHttpServer())
+      .delete(`${url(boardId)}/${columnId}`)
+      .set(bearer(sub));
   const titles = (body: { title: string }[]) => body.map((column) => column.title);
   const positions = (body: { position: number }[]) => body.map((column) => column.position);
   const range = (count: number) => Array.from({ length: count }, (_, index) => index);
@@ -252,6 +264,7 @@ describe('ColumnsController (e2e)', () => {
     const routes = [
       ['POST', (r: request.Agent, boardId: string) => r.post(url(boardId)).send({ title: 'Column' })],
       ['GET', (r: request.Agent, boardId: string) => r.get(url(boardId))],
+      ['DELETE', (r: request.Agent, boardId: string) => r.delete(`${url(boardId)}/${randomUUID()}`)],
     ] as const;
 
     it.each(routes)('%s rejects a request without credentials and touches nothing', async (_name, send) => {
@@ -262,6 +275,7 @@ describe('ColumnsController (e2e)', () => {
       expect(db.transaction).not.toHaveBeenCalled();
       expect(db.findBoard).not.toHaveBeenCalled();
       expect(db.manager.find).not.toHaveBeenCalled();
+      expect(db.manager.delete).not.toHaveBeenCalled();
       expect(db.columns).toHaveLength(0);
     });
 
@@ -588,6 +602,145 @@ describe('ColumnsController (e2e)', () => {
 
       expect(titles((await listColumns(userA, boardOfA).expect(200)).body)).toEqual(['A1', 'A2']);
       expect(titles((await listColumns(userB, boardOfB).expect(200)).body)).toEqual(['B1']);
+    });
+  });
+
+  describe('delete', () => {
+    const seedColumns = async (sub: string, boardId: string, ...names: string[]) => {
+      const created: { id: string; title: string; position: number }[] = [];
+      for (const title of names) {
+        created.push((await createColumn(sub, boardId, { title }).expect(201)).body);
+      }
+
+      return created;
+    };
+
+    it('deletes a column with 204 and no body; it is gone on the next read', async () => {
+      const boardId = db.seedBoard(userA);
+      const [todo] = await seedColumns(userA, boardId, 'To Do');
+
+      const response = await deleteColumn(userA, boardId, todo.id).expect(204);
+
+      expect(response.body).toEqual({});
+      expect(response.text).toBe('');
+      expect((await listColumns(userA, boardId).expect(200)).body).toEqual([]);
+    });
+
+    it('keeps the other columns in their order and positions', async () => {
+      const boardId = db.seedBoard(userA);
+      const [, inProgress] = await seedColumns(userA, boardId, 'To Do', 'In progress', 'Done');
+
+      await deleteColumn(userA, boardId, inProgress.id).expect(204);
+
+      const response = await listColumns(userA, boardId).expect(200);
+      expect(titles(response.body)).toEqual(['To Do', 'Done']);
+      expect(positions(response.body)).toEqual([0, 2]);
+    });
+
+    it('appends a new column after the highest remaining position', async () => {
+      const boardId = db.seedBoard(userA);
+      const [, , done] = await seedColumns(userA, boardId, 'To Do', 'In progress', 'Done');
+      await deleteColumn(userA, boardId, done.id).expect(204);
+
+      const created = await createColumn(userA, boardId, { title: 'Review' }).expect(201);
+
+      expect(created.body.position).toBe(2);
+      expect(titles((await listColumns(userA, boardId).expect(200)).body)).toEqual(['To Do', 'In progress', 'Review']);
+    });
+
+    it('answers 404 when the column was already deleted', async () => {
+      const boardId = db.seedBoard(userA);
+      const [todo] = await seedColumns(userA, boardId, 'To Do');
+      await deleteColumn(userA, boardId, todo.id).expect(204);
+
+      const response = await deleteColumn(userA, boardId, todo.id).expect(404);
+
+      expect(response.body.message).toBe('Column not found');
+    });
+
+    it('does not delete a column through another board of the same user', async () => {
+      const first = db.seedBoard(userA);
+      const second = db.seedBoard(userA);
+      const [todo] = await seedColumns(userA, first, 'To Do');
+      await seedColumns(userA, second, 'Other');
+
+      await deleteColumn(userA, second, todo.id).expect(404);
+
+      expect(titles((await listColumns(userA, first).expect(200)).body)).toEqual(['To Do']);
+      expect(titles((await listColumns(userA, second).expect(200)).body)).toEqual(['Other']);
+    });
+
+    it('resolves upper-case ids the same way as lower-case ones', async () => {
+      const boardId = db.seedBoard(userA);
+      const [todo] = await seedColumns(userA, boardId, 'To Do');
+
+      await deleteColumn(userA, boardId.toUpperCase(), todo.id.toUpperCase()).expect(204);
+
+      expect(db.columns).toHaveLength(0);
+    });
+
+    it.each([
+      ['board', (columnId: string) => ['not-a-uuid', columnId]],
+      ['column', (_columnId: string, boardId: string) => [boardId, 'not-a-uuid']],
+    ] as const)('rejects a malformed %s id with 400 without querying', async (_label, ids) => {
+      const boardId = db.seedBoard(userA);
+      const [todo] = await seedColumns(userA, boardId, 'To Do');
+      db.findBoard.mockClear();
+      const [pathBoard, pathColumn] = ids(todo.id, boardId);
+
+      await deleteColumn(userA, pathBoard, pathColumn).expect(400);
+
+      expect(db.findBoard).not.toHaveBeenCalled();
+      expect(db.manager.delete).not.toHaveBeenCalled();
+      expect(db.columns).toHaveLength(1);
+    });
+
+    describe('access between two users', () => {
+      it("answers 404 for another user's column and keeps it", async () => {
+        const boardOfA = db.seedBoard(userA, 'Secret');
+        await seedColumns(userA, boardOfA, 'Private column');
+        const [column] = db.columns;
+
+        const response = await deleteColumn(userB, boardOfA, column.id).expect(404);
+
+        expect(response.body.message).toBe('Board not found');
+        expect(JSON.stringify(response.body)).not.toMatch(/Secret|Private column/);
+        expect(db.manager.delete).not.toHaveBeenCalled();
+        expect(titles((await listColumns(userA, boardOfA).expect(200)).body)).toEqual(['Private column']);
+      });
+
+      it("gives the same response for another user's column as for an unknown board", async () => {
+        const boardOfA = db.seedBoard(userA);
+        const [column] = await seedColumns(userA, boardOfA, 'To Do');
+
+        const foreign = await deleteColumn(userB, boardOfA, column.id);
+        const missing = await deleteColumn(userB, randomUUID(), column.id);
+
+        expect(foreign.status).toBe(404);
+        expect(foreign.body).toEqual(missing.body);
+      });
+
+      it("does not delete another user's column through the attacker's own board", async () => {
+        const boardOfA = db.seedBoard(userA);
+        const boardOfB = db.seedBoard(userB);
+        const [column] = await seedColumns(userA, boardOfA, 'To Do');
+
+        await deleteColumn(userB, boardOfB, column.id).expect(404);
+
+        expect(titles((await listColumns(userA, boardOfA).expect(200)).body)).toEqual(['To Do']);
+      });
+
+      it('still lets the owner delete after the other user was refused', async () => {
+        const boardOfA = db.seedBoard(userA);
+        const [todo, done] = await seedColumns(userA, boardOfA, 'To Do', 'Done');
+
+        await deleteColumn(userB, boardOfA, todo.id).expect(404);
+        await deleteColumn(userA, boardOfA, todo.id).expect(204);
+
+        expect((await listColumns(userA, boardOfA).expect(200)).body.map((c: { id: string }) => c.id)).toEqual([
+          done.id,
+        ]);
+      });
     });
   });
 });
