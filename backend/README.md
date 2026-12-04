@@ -114,6 +114,7 @@ npm run start:dev
 - `POST /api/boards` приймає `title` (обов’язковий, після trim 1–255 символів), `icon` та `background`. Повертає HTTP 201 з дошкою.
 - `GET /api/boards` повертає лише власні дошки від найстаріших до найновіших (`createdAt`, далі `id`); порожній список — `[]`.
 - `GET /api/boards/:id` повертає власну дошку. Чужий або неіснуючий `id` дає однакову відповідь HTTP 404 `Board not found`; `id`, що не є UUID, — HTTP 400.
+- `DELETE /api/boards/:id` видаляє власну дошку разом з усіма її колонками (і картками колонок) — HTTP 204 без тіла. Каскад виконує БД через `ON DELETE CASCADE` (`FK_columns_boardId_boards`, далі FK карток на колонки). Решта дошок зберігає порядок. Повторне видалення, чужий або неіснуючий `id` — HTTP 404 `Board not found`; `id`, що не є UUID, — HTTP 400.
 
 Відповідь: `{ id, title, icon, background, createdAt, updatedAt }` (у БД — колонки `iconId` та `backgroundId`).
 

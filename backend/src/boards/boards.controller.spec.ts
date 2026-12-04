@@ -11,6 +11,7 @@ describe('BoardsController', () => {
     create: ReturnType<typeof vi.fn>;
     findAllByUser: ReturnType<typeof vi.fn>;
     findOneOwnedOrFail: ReturnType<typeof vi.fn>;
+    remove: ReturnType<typeof vi.fn>;
   };
 
   const userId = '11111111-1111-4111-8111-111111111111';
@@ -22,6 +23,7 @@ describe('BoardsController', () => {
       create: vi.fn(),
       findAllByUser: vi.fn(),
       findOneOwnedOrFail: vi.fn(),
+      remove: vi.fn(),
     };
 
     controller = new BoardsController(boardsService as unknown as BoardsService);
@@ -59,5 +61,19 @@ describe('BoardsController', () => {
     boardsService.findOneOwnedOrFail.mockRejectedValue(new NotFoundException('Board not found'));
 
     await expect(controller.findOne(userId, boardId)).rejects.toThrow(NotFoundException);
+  });
+
+  it('remove() deletes by session user and path id and returns nothing', async () => {
+    boardsService.remove.mockResolvedValue(undefined);
+
+    await expect(controller.remove(userId, boardId)).resolves.toBeUndefined();
+
+    expect(boardsService.remove).toHaveBeenCalledWith(userId, boardId);
+  });
+
+  it('remove() propagates NotFoundException', async () => {
+    boardsService.remove.mockRejectedValue(new NotFoundException('Board not found'));
+
+    await expect(controller.remove(userId, boardId)).rejects.toThrow(NotFoundException);
   });
 });

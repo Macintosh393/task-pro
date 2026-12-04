@@ -63,4 +63,15 @@ export class BoardsService {
 
     return board;
   }
+
+  async remove(userId: string, id: string): Promise<void> {
+    // One DELETE scoped by owner: another user's board matches no row, so it answers 404 like
+    // a missing one. Its columns go with it through FK_columns_boardId_boards ON DELETE CASCADE,
+    // and their cards through the cards -> columns foreign key, so no code here touches them.
+    const { affected } = await this.boardsRepository.delete({ id, userId });
+
+    if (!affected) {
+      throw new NotFoundException('Board not found');
+    }
+  }
 }
