@@ -26,6 +26,7 @@ type Order = Partial<Record<'createdAt' | 'id', 'ASC' | 'DESC'>>;
  * equality checks; uuid comparison is case-insensitive like Postgres) and the
  * `order` option passed by the caller (createdAt, id; first key wins), which is
  * all BoardsService relies on. Without `order`, rows come back in insertion order.
+ * `update` applies the changes to every matching row and reports how many matched.
  */
 function createFakeBoardsRepository() {
   const rows: Board[] = [];
@@ -72,6 +73,14 @@ function createFakeBoardsRepository() {
 
       return Promise.resolve(found ? Object.assign(new Board(), found) : null);
     }),
+    update: vi.fn((where: Where, changes: Partial<Board>) => {
+      const matched = rows.filter((board) => matches(board, where));
+      for (const board of matched) {
+        Object.assign(board, changes, { updatedAt: new Date(clock.now) });
+      }
+
+      return Promise.resolve({ affected: matched.length, raw: [], generatedMaps: [] });
+    }),
   };
 }
 
@@ -87,6 +96,12 @@ describe('BoardsController (e2e)', () => {
 
   const createBoard = (sub: string, body: Record<string, unknown> = { title: 'Board' }) =>
     request(app.getHttpServer()).post('/api/boards').set(bearer(sub)).send(body);
+  const updateBoard = (sub: string, id: string, body: unknown) =>
+    request(app.getHttpServer())
+      .patch(`/api/boards/${id}`)
+      .set(bearer(sub))
+      .send(body as Record<string, unknown>);
+  const readBoard = (sub: string, id: string) => request(app.getHttpServer()).get(`/api/boards/${id}`).set(bearer(sub));
 
   beforeEach(async () => {
     repository = createFakeBoardsRepository();
@@ -121,6 +136,7 @@ describe('BoardsController (e2e)', () => {
       ['POST /api/boards', (r: request.Agent) => r.post('/api/boards').send({ title: 'Board' })],
       ['GET /api/boards', (r: request.Agent) => r.get('/api/boards')],
       [`GET /api/boards/:id`, (r: request.Agent) => r.get(`/api/boards/${someId}`)],
+      [`PATCH /api/boards/:id`, (r: request.Agent) => r.patch(`/api/boards/${someId}`).send({ title: 'Board' })],
     ] as const;
 
     it.each(routes)('%s rejects a request without credentials', async (_name, send) => {
@@ -129,6 +145,7 @@ describe('BoardsController (e2e)', () => {
       expect(repository.save).not.toHaveBeenCalled();
       expect(repository.find).not.toHaveBeenCalled();
       expect(repository.findOne).not.toHaveBeenCalled();
+      expect(repository.update).not.toHaveBeenCalled();
     });
 
     it.each(routes)('%s rejects a garbage token', async (_name, send) => {
@@ -440,6 +457,158 @@ describe('BoardsController (e2e)', () => {
       const response = await request(app.getHttpServer()).get('/api/boards').set(bearer(randomUUID())).expect(200);
 
       expect(response.body).toEqual([]);
+    });
+  });
+
+  describe('update', () => {
+    const original = { title: 'Roadmap', icon: 'star', background: 'bg-03' };
+
+    it('updates title, icon and background and reads them back by id and in the list', async () => {
+      const created = await createBoard(userA, original).expect(201);
+      repository.clock.now = new Date('2026-01-02T00:00:00.000Z');
+
+      const updated = await updateBoard(userA, created.body.id, {
+        title: 'Project office',
+        icon: 'hexagon',
+        background: 'bg-15',
+      }).expect(200);
+
+      expect(updated.body).toEqual({
+        ...created.body,
+        title: 'Project office',
+        icon: 'hexagon',
+        background: 'bg-15',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      });
+      const read = await readBoard(userA, created.body.id).expect(200);
+      const list = await request(app.getHttpServer()).get('/api/boards').set(bearer(userA)).expect(200);
+      expect(read.body).toEqual(updated.body);
+      expect(list.body).toEqual([updated.body]);
+    });
+
+    it.each([
+      ['title', { title: 'Renamed' }],
+      ['icon', { icon: 'lightning' }],
+      ['background', { background: 'none' }],
+    ])('changes only the %s when it is the only field sent', async (_field, body) => {
+      const created = await createBoard(userA, original).expect(201);
+
+      const updated = await updateBoard(userA, created.body.id, body).expect(200);
+
+      expect(updated.body).toMatchObject({ ...original, ...body });
+    });
+
+    it('returns the board unchanged for an empty body', async () => {
+      const created = await createBoard(userA, original).expect(201);
+
+      const updated = await updateBoard(userA, created.body.id, {}).expect(200);
+
+      expect(updated.body).toEqual(created.body);
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('trims the title before storing it', async () => {
+      const created = await createBoard(userA).expect(201);
+
+      const updated = await updateBoard(userA, created.body.id, { title: '  Renamed  ' }).expect(200);
+
+      expect(updated.body.title).toBe('Renamed');
+      expect(repository.rows[0].title).toBe('Renamed');
+    });
+
+    it('keeps the position of the board in the list', async () => {
+      const base = new Date('2026-01-01T00:00:00.000Z').getTime();
+      const ids: string[] = [];
+      for (const [index, title] of ['first', 'second', 'third'].entries()) {
+        repository.clock.now = new Date(base + index * 1000);
+        ids.push((await createBoard(userA, { title }).expect(201)).body.id as string);
+      }
+      repository.clock.now = new Date(base + 10_000);
+
+      await updateBoard(userA, ids[0], { title: 'renamed first' }).expect(200);
+
+      const list = await request(app.getHttpServer()).get('/api/boards').set(bearer(userA)).expect(200);
+      expect(list.body.map((board: { id: string }) => board.id)).toEqual(ids);
+    });
+
+    it('accepts an upper-case UUID and answers with the canonical id', async () => {
+      const created = await createBoard(userA).expect(201);
+
+      const updated = await updateBoard(userA, (created.body.id as string).toUpperCase(), { title: 'Renamed' }).expect(
+        200,
+      );
+
+      expect(updated.body.id).toBe(created.body.id);
+    });
+
+    const invalidBodies: [string, unknown][] = [
+      ['an empty title', { title: '' }],
+      ['a whitespace-only title', { title: '   ' }],
+      ['a 256-character title', { title: 'a'.repeat(256) }],
+      ['a title with a null character', { title: 'Road\u0000map' }],
+      ['a title of 200 emoji with variation selectors', { title: '❤️'.repeat(200) }],
+      ['a null title', { title: null }],
+      ['a numeric title', { title: 42 }],
+      ['an unknown icon', { icon: 'rocket' }],
+      ['a null icon', { icon: null }],
+      ['an unknown background', { background: 'bg-16' }],
+      ['a null background', { background: null }],
+      ['a userId field', { title: 'Board', userId: userB }],
+      ['an id field', { id: randomUUID() }],
+      ['an iconId field', { iconId: 'star' }],
+      ['a createdAt field', { createdAt: '2020-01-01T00:00:00.000Z' }],
+    ];
+
+    it.each(invalidBodies)('rejects %s with 400 and changes nothing', async (_label, body) => {
+      const created = await createBoard(userA, original).expect(201);
+
+      await updateBoard(userA, created.body.id, body).expect(400);
+
+      expect(repository.update).not.toHaveBeenCalled();
+      expect((await readBoard(userA, created.body.id)).body).toEqual(created.body);
+    });
+
+    it('rejects a malformed board id with 400', async () => {
+      await updateBoard(userA, 'not-a-uuid', { title: 'Renamed' }).expect(400);
+
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for an unknown id', async () => {
+      const response = await updateBoard(userA, randomUUID(), { title: 'Renamed' }).expect(404);
+
+      expect(response.body.message).toBe('Board not found');
+    });
+
+    it("answers 404 for another user's board, the same as for an unknown id, and leaves it unchanged", async () => {
+      const own = await createBoard(userA, { title: 'Secret', icon: 'star', background: 'bg-03' }).expect(201);
+
+      const foreign = await updateBoard(userB, own.body.id, { title: 'Hijacked', icon: 'project' });
+      const unknown = await updateBoard(userB, randomUUID(), { title: 'Hijacked', icon: 'project' });
+
+      expect(foreign.status).toBe(404);
+      expect(foreign.body).toEqual(unknown.body);
+      expect(JSON.stringify(foreign.body)).not.toContain('Secret');
+      expect((await readBoard(userA, own.body.id).expect(200)).body).toEqual(own.body);
+    });
+
+    it("still lets the owner update after another user's attempt was refused", async () => {
+      const own = await createBoard(userA, { title: 'Mine' }).expect(201);
+
+      await updateBoard(userB, own.body.id, { title: 'Hijacked' }).expect(404);
+      const updated = await updateBoard(userA, own.body.id, { title: 'Still mine' }).expect(200);
+
+      expect(updated.body.title).toBe('Still mine');
+      expect(repository.rows[0].userId).toBe(userA);
+    });
+
+    it('never exposes the owner', async () => {
+      const created = await createBoard(userA).expect(201);
+
+      const updated = await updateBoard(userA, created.body.id, { title: 'Renamed' }).expect(200);
+
+      expect(updated.body).not.toHaveProperty('userId');
+      expect(updated.body).not.toHaveProperty('user');
     });
   });
 });
