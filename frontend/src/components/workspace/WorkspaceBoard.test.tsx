@@ -109,6 +109,36 @@ it('renders columns in the given order with Add another column last', () => {
   expect(onAddCard).toHaveBeenCalledWith(done);
 });
 
+it('shows a pending delete on its column and a failed delete inside that column', () => {
+  const columns = (todo: object, done: object): WorkspaceColumnsState => ({
+    status: 'ready',
+    columns: [
+      { id: 'c1', title: 'To Do', ...todo },
+      { id: 'c2', title: 'Done', ...done },
+    ],
+  });
+  const render = (state: WorkspaceColumnsState) =>
+    act(() =>
+      dom.root.render(
+        <WorkspaceBoard activeBoard={{ status: 'ready', board: plain, columns: state }} />,
+      ),
+    );
+
+  render(columns({ deleting: true }, {}));
+  expect(button('Delete column To Do').getAttribute('aria-busy')).toBe('true');
+  expect(button('Delete column To Do').disabled).toBe(true);
+  expect(button('Delete column Done').disabled).toBe(false);
+  expect(dom.host.querySelector('[role="alert"]')).toBeNull();
+
+  render(columns({}, { deleteError: 'Could not delete the column. Please try again.' }));
+  const [todoColumn, doneColumn] = dom.host.querySelectorAll('.workspace-column');
+  expect(todoColumn.querySelector('[role="alert"]')).toBeNull();
+  expect(doneColumn.querySelector('[role="alert"]')?.textContent).toBe(
+    'Could not delete the column. Please try again.',
+  );
+  expect(button('Delete column To Do').disabled).toBe(false);
+});
+
 it('announces loading columns and offers a retry when they fail', () => {
   act(() =>
     dom.root.render(

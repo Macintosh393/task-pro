@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Button } from '../../ui';
 import type { WorkspaceColumn as Column, WorkspaceColumnsState } from '../workspace-types';
 import { WorkspaceColumn } from './WorkspaceColumn';
@@ -19,6 +20,30 @@ export function WorkspaceColumns({
   onDeleteColumn,
   onAddCard,
 }: WorkspaceColumnsProps) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const shownIds = useRef<string[]>([]);
+  const idsKey = state.status === 'ready' ? state.columns.map((column) => column.id).join() : '';
+
+  // A deleted column takes the focused Delete button with it. Keep keyboard users in place:
+  // focus Delete of the column that moved into its slot, else the new last one, else
+  // Add another column.
+  useLayoutEffect(() => {
+    const ids = idsKey ? idsKey.split(',') : [];
+    const previous = shownIds.current;
+    shownIds.current = ids;
+    // Only a pure removal counts; another board or a refetch with new columns does not.
+    const removedAt = ids.every((id) => previous.includes(id))
+      ? previous.findIndex((id) => !ids.includes(id))
+      : -1;
+    const row = rowRef.current;
+    if (removedAt === -1 || !row || document.activeElement !== document.body) return;
+    const deletes = row.querySelectorAll<HTMLButtonElement>('.workspace-column__delete');
+    const next =
+      deletes[Math.min(removedAt, deletes.length - 1)] ??
+      row.querySelector<HTMLButtonElement>('.workspace-columns__add');
+    next?.focus();
+  }, [idsKey]);
+
   if (state.status === 'loading') {
     return (
       <div role="status" className="flex gap-[34px]">
@@ -48,7 +73,7 @@ export function WorkspaceColumns({
   }
 
   return (
-    <div className="workspace-columns flex h-full w-max items-start gap-[34px]">
+    <div ref={rowRef} className="workspace-columns flex h-full w-max items-start gap-[34px]">
       <ol
         aria-label="Columns"
         className="workspace-columns__list m-0 flex h-full list-none items-start gap-[34px] p-0 empty:hidden"

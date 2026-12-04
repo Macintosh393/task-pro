@@ -124,7 +124,8 @@ describe('WorkspaceSidebar', () => {
     const props = createProps();
     render(props);
     const label = Array.from(dom.host.querySelectorAll('span')).find(
-      (element) => element.textContent?.startsWith('Create a') && element.querySelector('br') !== null,
+      (element) =>
+        element.textContent?.startsWith('Create a') && element.querySelector('br') !== null,
     )!;
     click(label);
     expect(props.onCreateBoard).not.toHaveBeenCalled();
