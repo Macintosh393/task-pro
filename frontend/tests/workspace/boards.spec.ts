@@ -41,10 +41,9 @@ async function mockBoardsApi(page: Page, initial: Board[] = []) {
     deleted: [] as string[],
     /** Deletes a board on the server only, as another client would. */
     deleteElsewhere: (id: string) => {
-      boards.splice(
-        boards.findIndex((item) => item.id === id),
-        1,
-      );
+      const index = boards.findIndex((item) => item.id === id);
+      if (index === -1) throw new Error(`No board ${id} to delete`);
+      boards.splice(index, 1);
     },
   };
   await page.route('**/api/users/me', (route) => route.fulfill({ status: 200, json: user }));
@@ -495,6 +494,10 @@ test('Back does not show a deleted board first opened by its uppercase id', asyn
   await page.goto('/home?boardId=' + officeId.toUpperCase());
   await expect(page.getByRole('heading', { level: 1, name: 'Project office' })).toBeVisible();
   const nav = await navigation(page);
+  await expect(nav.getByRole('button', { name: 'Project office', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
   await nav.getByRole('button', { name: 'Plain board', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Plain board' })).toBeVisible();
 

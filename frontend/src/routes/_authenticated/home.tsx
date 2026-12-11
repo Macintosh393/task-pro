@@ -118,7 +118,7 @@ export function HomePage() {
           deleteError: boardDeletion.errorFor(board.id),
         }))}
         boardsStatus={boardsStatus}
-        activeBoardId={boardId ?? null}
+        activeBoardId={validBoardId ? openBoardId : (boardId ?? null)}
         activeBoard={activeBoard}
         onCreateBoard={() => setCreating(true)}
         onSelectBoard={(board) => void navigate({ to: '/home', search: { boardId: board.id } })}
