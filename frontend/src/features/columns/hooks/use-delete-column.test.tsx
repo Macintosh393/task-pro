@@ -7,7 +7,7 @@ import * as api from '../api/columns.api';
 import { columnKeys, columnsQueryOptions } from '../queries/column-queries';
 import type { Column } from '../types';
 import { boardKeys } from '../../boards/queries/board-queries';
-import { useColumnDeletion } from './use-delete-column';
+import { deleteColumnErrorFallback, useColumnDeletion } from './use-delete-column';
 
 vi.mock('../api/columns.api', () => ({
   getColumns: vi.fn(),
@@ -195,4 +195,14 @@ it('does not let a list response that was in flight bring a deleted column back'
   expect(listA(queryClient)).toEqual([todo, done]);
   // Still marked for a fresh fetch, so the next visit of the board asks the server again.
   expect(queryClient.getQueryState(columnKeys.list('u1', boardA))?.isInvalidated).toBe(true);
+});
+
+it('does not show an old error again when the user comes back to the board', async () => {
+  vi.mocked(api.deleteColumn).mockRejectedValue(new Error('Network Error'));
+  const { result, render } = renderHook();
+  await act(() => result.current.remove(todo.id));
+  expect(result.current.errorFor(todo.id)).toBe(deleteColumnErrorFallback);
+  render(boardB);
+  render(boardA);
+  expect(result.current.errorFor(todo.id)).toBeUndefined();
 });

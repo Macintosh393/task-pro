@@ -57,7 +57,9 @@ export function useColumnDeletion(userId: string, boardId: string) {
     boardId,
     byColumn: {},
   });
-  // Errors belong to the board they happened on; another board starts clean.
+  // Errors belong to the visit of the board they happened on: opening another board, or the
+  // same one again later, starts clean.
+  if (errors.boardId !== boardId) setErrors({ boardId, byColumn: {} });
   const byColumn = errors.boardId === boardId ? errors.byColumn : {};
   // The board on screen now; a delete that fails after the user moved on reports nothing.
   const shownBoard = useRef(boardId);
