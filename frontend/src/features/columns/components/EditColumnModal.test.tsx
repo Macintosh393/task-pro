@@ -163,3 +163,27 @@ it('closes as soon as the rename is saved, without waiting for the list refetch'
   expect(queryClient.getQueryData(columnKeys.list('u1', boardId))).toEqual([renamed, done]);
   unsubscribe();
 });
+
+it('renames the column on the board it was opened from after the user switches boards', async () => {
+  const otherBoardId = '1b2c3d4e-0000-4000-8000-000000000002';
+  const otherColumns = [
+    { ...done, id: 'c0000000-0000-4000-8000-000000000009', boardId: otherBoardId },
+  ];
+  const renamed = { ...todo, title: 'Backlog' };
+  let respond!: (column: Column) => void;
+  vi.mocked(api.updateColumn).mockReturnValue(new Promise((resolve) => (respond = resolve)));
+  vi.mocked(api.getColumns).mockReturnValue(new Promise(() => {}));
+  const { onSaved, queryClient, render } = renderModal();
+  queryClient.setQueryData(columnKeys.list('u1', otherBoardId), otherColumns);
+  typeTitle('Backlog');
+  await submit();
+  // Escape, then another board while the request is still pending.
+  render({ column: null, boardId: otherBoardId });
+  await act(async () => respond(renamed));
+  expect(api.updateColumn).toHaveBeenCalledExactlyOnceWith(boardId, todo.id, { title: 'Backlog' });
+  expect(queryClient.getQueryData(columnKeys.list('u1', boardId))).toEqual([renamed, done]);
+  expect(queryClient.getQueryData(columnKeys.list('u1', otherBoardId))).toEqual(otherColumns);
+  expect(queryClient.getQueryState(columnKeys.list('u1', boardId))?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(columnKeys.list('u1', otherBoardId))?.isInvalidated).toBe(false);
+  expect(onSaved).not.toHaveBeenCalled();
+});

@@ -4,17 +4,19 @@ import { columnKeys } from '../queries/column-queries';
 import type { Column, UpdateColumnInput } from '../types';
 
 interface UpdateColumnVariables {
+  boardId: string;
   columnId: string;
   input: UpdateColumnInput;
 }
 
-export function useUpdateColumn(userId: string, boardId: string) {
+export function useUpdateColumn(userId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ columnId, input }: UpdateColumnVariables) =>
+    mutationFn: ({ boardId, columnId, input }: UpdateColumnVariables) =>
       updateColumn(boardId, columnId, input),
     // Not optimistic: the board keeps the old title until the server accepts the new one.
-    onSuccess: (column) => {
+    // The board comes from the variables, so switching boards mid-request updates the right one.
+    onSuccess: (column, { boardId }) => {
       queryClient.setQueryData<Column[]>(columnKeys.list(userId, boardId), (columns) =>
         columns?.map((item) => (item.id === column.id ? column : item)),
       );

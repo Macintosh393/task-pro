@@ -21,7 +21,7 @@ export function EditColumnModal({
   onSaved,
 }: EditColumnModalProps) {
   const titleRef = useRef<HTMLInputElement>(null);
-  const updateColumn = useUpdateColumn(userId, boardId);
+  const updateColumn = useUpdateColumn(userId);
   return (
     <Modal
       open={column !== null}
@@ -38,7 +38,7 @@ export function EditColumnModal({
           submitLabel="Edit"
           errorFallback="Could not rename the column. Please try again."
           titleRef={titleRef}
-          save={(input) => updateColumn.mutateAsync({ columnId: column.id, input })}
+          save={(input) => updateColumn.mutateAsync({ boardId, columnId: column.id, input })}
           onSaved={onSaved}
         />
       )}

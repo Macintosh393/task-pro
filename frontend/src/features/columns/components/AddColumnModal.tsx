@@ -15,7 +15,7 @@ export interface AddColumnModalProps {
 
 export function AddColumnModal({ open, userId, boardId, onClose, onCreated }: AddColumnModalProps) {
   const titleRef = useRef<HTMLInputElement>(null);
-  const createColumn = useCreateColumn(userId, boardId);
+  const createColumn = useCreateColumn(userId);
   return (
     <Modal
       open={open}
@@ -30,7 +30,7 @@ export function AddColumnModal({ open, userId, boardId, onClose, onCreated }: Ad
           submitLabel="Add"
           errorFallback="Could not add the column. Please try again."
           titleRef={titleRef}
-          save={createColumn.mutateAsync}
+          save={(input) => createColumn.mutateAsync({ boardId, input })}
           onSaved={onCreated}
         />
       )}

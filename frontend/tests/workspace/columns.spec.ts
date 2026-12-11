@@ -330,6 +330,15 @@ async function mockTwoBoardsApi(page: Page) {
   };
 }
 
+async function selectBoard(page: Page, title: string, columns: string[]) {
+  await page
+    .getByRole('complementary', { name: 'Workspace navigation' })
+    .getByRole('button', { name: title, exact: true })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  await expect.poll(() => columnTitles(page)).toEqual(columns);
+}
+
 test('Edit and Add close once the server saves, without waiting for the list refetch', async ({
   page,
 }) => {
@@ -362,6 +371,48 @@ test('Edit and Add close once the server saves, without waiting for the list ref
   expect(await columnTitles(page)).toEqual(['Renamed', 'Added']);
   releaseList();
   await expect.poll(() => columnTitles(page)).toEqual(['Renamed', 'Added']);
+});
+
+test('a column created before switching boards lands only on its own board', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const api = await mockTwoBoardsApi(page);
+  await openBoard(page);
+  // Both column lists are cached before the race starts.
+  await selectBoard(page, 'Second board', ['B column']);
+  await selectBoard(page, 'Project office', ['A column']);
+
+  const releaseCreate = api.hold(`POST ${boardId}`);
+  await page.getByRole('button', { name: 'Add another column' }).click();
+  const modal = page.getByRole('dialog', { name: 'Add column' });
+  await modal.getByRole('textbox', { name: 'Title' }).fill('Created on A');
+  const created = page.waitForResponse((response) => response.request().method() === 'POST');
+  await modal.getByRole('button', { name: 'Add' }).click();
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await selectBoard(page, 'Second board', ['B column']);
+
+  let secondBoardRefetched = false;
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && request.url().endsWith(`${secondBoardId}/columns`)) {
+      secondBoardRefetched = true;
+    }
+  });
+  const releaseSecondList = api.hold(`GET ${secondBoardId}`);
+  releaseCreate();
+  await (await created).finished();
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  expect(await columnTitles(page)).toEqual(['B column']);
+  expect(secondBoardRefetched).toBe(false);
+  releaseSecondList();
+
+  // Back on A the cached list already has the new column, before its own refetch returns.
+  const releaseFirstList = api.hold(`GET ${boardId}`);
+  await selectBoard(page, 'Project office', ['A column', 'Created on A']);
+  releaseFirstList();
+  await page.reload();
+  await expect.poll(() => columnTitles(page)).toEqual(['A column', 'Created on A']);
 });
 
 test('a failed column load recovers with Try again', async ({ page }) => {
