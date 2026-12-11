@@ -3,18 +3,23 @@ import { NotFoundException } from '@nestjs/common';
 import { ColumnsController } from './columns.controller.js';
 import type { ColumnsService } from './columns.service.js';
 import { CreateColumnDto } from './dto/create-column.dto.js';
+import { UpdateColumnDto } from './dto/update-column.dto.js';
 import type { BoardColumn } from './entities/column.entity.js';
 
 describe('ColumnsController', () => {
   let controller: ColumnsController;
-  let columnsService: { create: ReturnType<typeof vi.fn>; findAllByBoard: ReturnType<typeof vi.fn> };
+  let columnsService: {
+    create: ReturnType<typeof vi.fn>;
+    findAllByBoard: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+  };
 
   const userId = '11111111-1111-4111-8111-111111111111';
   const boardId = '22222222-2222-4222-8222-222222222222';
   const column = { id: '33333333-3333-4333-8333-333333333333', boardId, title: 'To Do', position: 0 } as BoardColumn;
 
   beforeEach(() => {
-    columnsService = { create: vi.fn(), findAllByBoard: vi.fn() };
+    columnsService = { create: vi.fn(), findAllByBoard: vi.fn(), update: vi.fn() };
     controller = new ColumnsController(columnsService as unknown as ColumnsService);
   });
 
@@ -35,6 +40,17 @@ describe('ColumnsController', () => {
 
     expect(columnsService.findAllByBoard).toHaveBeenCalledWith(userId, boardId);
     expect(result).toEqual([column]);
+  });
+
+  it('update() passes the session user, the path ids and the dto to the service', async () => {
+    const dto = Object.assign(new UpdateColumnDto(), { title: 'Done' });
+    const renamed = { ...column, title: 'Done' } as BoardColumn;
+    columnsService.update.mockResolvedValue(renamed);
+
+    const result = await controller.update(userId, boardId, column.id, dto);
+
+    expect(columnsService.update).toHaveBeenCalledWith(userId, boardId, column.id, dto);
+    expect(result).toBe(renamed);
   });
 
   it('propagates NotFoundException', async () => {

@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
 import { BoardsService } from '../boards/boards.service.js';
 import { CreateColumnDto } from './dto/create-column.dto.js';
+import { UpdateColumnDto } from './dto/update-column.dto.js';
 import { BoardColumn } from './entities/column.entity.js';
 
 @Injectable()
@@ -60,5 +61,30 @@ export class ColumnsService {
     }
 
     return columns;
+  }
+
+  async update(userId: string, boardId: string, columnId: string, dto: UpdateColumnDto): Promise<BoardColumn> {
+    // A missing or foreign board answers "Board not found", as the other column routes do.
+    const board = await this.boardsService.findOneOwnedOrFail(userId, boardId);
+
+    // Scoped to the board that was just checked, so a column of another board, even one of the
+    // same user, is never renamed through this path. No lock is needed: ownership of a board
+    // never changes, and a board deleted in between takes its columns with it (ON DELETE
+    // CASCADE), so the UPDATE then matches nothing and answers 404.
+    const { raw } = await this.dataSource.manager
+      .createQueryBuilder()
+      .update(BoardColumn)
+      .set({ title: dto.title })
+      .where({ id: columnId, boardId: board.id })
+      .returning('*')
+      .execute();
+
+    const [row] = raw as Partial<BoardColumn>[];
+
+    if (row === undefined) {
+      throw new NotFoundException('Column not found');
+    }
+
+    return this.dataSource.manager.create(BoardColumn, row);
   }
 }
