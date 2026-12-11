@@ -1,23 +1,41 @@
 import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { serverErrorMessage } from '../../../lib/form-errors';
+import { boardKeys } from '../../boards/queries/board-queries';
 import { deleteColumn } from '../api/columns.api';
 import { columnKeys } from '../queries/column-queries';
 import type { Column } from '../types';
 
 export const deleteColumnErrorFallback = 'Could not delete the column. Please try again.';
 
+const isNotFound = (error: unknown) =>
+  (error as { response?: { status?: number } } | null)?.response?.status === 404;
+
 export function useDeleteColumn(userId: string, boardId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: columnKeys.deletion(userId, boardId),
-    mutationFn: (columnId: string) => deleteColumn(boardId, columnId),
+    // 404: the column (or its whole board) is already gone, e.g. deleted in another tab.
+    // That is the outcome the user asked for, so it settles like a successful delete.
+    mutationFn: async (columnId: string) => {
+      try {
+        await deleteColumn(boardId, columnId);
+        return { alreadyGone: false };
+      } catch (error) {
+        if (isNotFound(error)) return { alreadyGone: true };
+        throw error;
+      }
+    },
     // Not optimistic: the column and its cards stay on the board until the server confirms.
-    onSuccess: async (_data, columnId) => {
-      queryClient.setQueryData<Column[]>(columnKeys.list(userId, boardId), (columns) =>
+    onSuccess: async ({ alreadyGone }, columnId) => {
+      const list = columnKeys.list(userId, boardId);
+      queryClient.setQueryData<Column[]>(list, (columns) =>
         columns?.filter((column) => column.id !== columnId),
       );
-      await queryClient.invalidateQueries({ queryKey: columnKeys.list(userId, boardId) });
+      // After a 404 the board itself may be gone too; refetch it so that shows as not found.
+      await queryClient.invalidateQueries({
+        queryKey: alreadyGone ? boardKeys.detail(userId, boardId) : list,
+      });
     },
   });
 }

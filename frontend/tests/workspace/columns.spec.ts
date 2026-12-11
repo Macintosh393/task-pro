@@ -321,6 +321,20 @@ test('focus stays on an available action while the neighbouring delete is busy',
   await expect(page.locator('.workspace-column')).toHaveCount(0);
 });
 
+test('a column already deleted elsewhere leaves the board after its 404', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockColumnsApi(page, ['To Do', 'Done']);
+  await openBoard(page);
+  state.removeElsewhere(columnId(2));
+
+  await page.getByRole('button', { name: 'Delete column Done' }).click();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do']);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(state.deleteRequests).toBe(1);
+  await page.reload();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do']);
+});
+
 test('a failed column load recovers with Try again', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await mockColumnsApi(page, ['To Do']);

@@ -6,6 +6,7 @@ import { setupDomTest } from '../../../test/setupDomTest';
 import * as api from '../api/columns.api';
 import { columnKeys } from '../queries/column-queries';
 import type { Column } from '../types';
+import { boardKeys } from '../../boards/queries/board-queries';
 import { useColumnDeletion } from './use-delete-column';
 
 vi.mock('../api/columns.api', () => ({
@@ -156,4 +157,19 @@ it('does not carry errors over to another board', async () => {
   expect(result.current.errorFor(todo.id)).toBeDefined();
   render(boardB);
   expect(result.current.errorFor(todo.id)).toBeUndefined();
+});
+
+it('drops a column that is already gone on the server (404) instead of showing an error', async () => {
+  vi.mocked(api.deleteColumn).mockRejectedValue({
+    response: { status: 404, data: { message: 'Column not found' } },
+  });
+  vi.mocked(api.getColumns).mockResolvedValue([todo, done]);
+  const { result, queryClient } = renderHook();
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+  await act(() => result.current.remove(doing.id));
+  expect(listA(queryClient)).toEqual([todo, done]);
+  expect(result.current.errorFor(doing.id)).toBeUndefined();
+  expect(result.current.isDeleting(doing.id)).toBe(false);
+  // The board may be gone as well; its detail (and the columns under it) is fetched again.
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: boardKeys.detail('u1', boardA) });
 });
