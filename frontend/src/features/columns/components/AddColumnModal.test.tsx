@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setupDomTest } from '../../../test/setupDomTest';
 import * as api from '../api/columns.api';
-import { columnKeys } from '../queries/column-queries';
+import { columnKeys, columnsQueryOptions } from '../queries/column-queries';
 import type { Column } from '../types';
 import { AddColumnModal } from './AddColumnModal';
 
@@ -43,21 +43,24 @@ function renderModal(props: Partial<Parameters<typeof AddColumnModal>[0]> = {}) 
   queryClient.setQueryData(columnKeys.list('u1', boardId), [todo]);
   const onCreated = vi.fn();
   const onClose = vi.fn();
-  act(() =>
-    dom.root.render(
-      <QueryClientProvider client={queryClient}>
-        <AddColumnModal
-          open
-          userId="u1"
-          boardId={boardId}
-          onClose={onClose}
-          onCreated={onCreated}
-          {...props}
-        />
-      </QueryClientProvider>,
-    ),
-  );
-  return { onCreated, onClose, queryClient };
+  const render = (overrides: Partial<Parameters<typeof AddColumnModal>[0]> = {}) =>
+    act(() =>
+      dom.root.render(
+        <QueryClientProvider client={queryClient}>
+          <AddColumnModal
+            open
+            userId="u1"
+            boardId={boardId}
+            onClose={onClose}
+            onCreated={onCreated}
+            {...props}
+            {...overrides}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+  render();
+  return { onCreated, onClose, queryClient, render };
 }
 
 function typeTitle(value: string) {
@@ -123,4 +126,21 @@ it('falls back to a generic message when the server gives none', async () => {
   expect(dom.host.querySelector('[role="alert"]')?.textContent).toBe(
     'Could not add the column. Please try again.',
   );
+});
+
+it('closes as soon as the column is saved, without waiting for the list refetch', async () => {
+  vi.mocked(api.createColumn).mockResolvedValue(done);
+  vi.mocked(api.getColumns).mockReturnValue(new Promise(() => {}));
+  const { onCreated, queryClient } = renderModal();
+  // The board is on screen, so its column list is an active query that saving refetches.
+  const unsubscribe = new QueryObserver(queryClient, {
+    ...columnsQueryOptions('u1', boardId),
+    staleTime: Infinity,
+  }).subscribe(() => {});
+  typeTitle('Done');
+  await submit();
+  expect(api.getColumns).toHaveBeenCalledOnce();
+  expect(onCreated).toHaveBeenCalledExactlyOnceWith(done);
+  expect(queryClient.getQueryData(columnKeys.list('u1', boardId))).toEqual([todo, done]);
+  unsubscribe();
 });

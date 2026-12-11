@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setupDomTest } from '../../../test/setupDomTest';
 import * as api from '../api/columns.api';
-import { columnKeys } from '../queries/column-queries';
+import { columnKeys, columnsQueryOptions } from '../queries/column-queries';
 import type { Column } from '../types';
 import { EditColumnModal } from './EditColumnModal';
 
@@ -144,4 +144,22 @@ it('falls back to a generic message when the server gives none', async () => {
   expect(dom.host.querySelector('[role="alert"]')?.textContent).toBe(
     'Could not rename the column. Please try again.',
   );
+});
+
+it('closes as soon as the rename is saved, without waiting for the list refetch', async () => {
+  const renamed = { ...todo, title: 'Backlog' };
+  vi.mocked(api.updateColumn).mockResolvedValue(renamed);
+  vi.mocked(api.getColumns).mockReturnValue(new Promise(() => {}));
+  const { onSaved, queryClient } = renderModal();
+  // The board is on screen, so its column list is an active query that saving refetches.
+  const unsubscribe = new QueryObserver(queryClient, {
+    ...columnsQueryOptions('u1', boardId),
+    staleTime: Infinity,
+  }).subscribe(() => {});
+  typeTitle('Backlog');
+  await submit();
+  expect(api.getColumns).toHaveBeenCalledOnce();
+  expect(onSaved).toHaveBeenCalledExactlyOnceWith(renamed);
+  expect(queryClient.getQueryData(columnKeys.list('u1', boardId))).toEqual([renamed, done]);
+  unsubscribe();
 });

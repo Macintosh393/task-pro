@@ -7,12 +7,13 @@ export function useCreateColumn(userId: string, boardId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: CreateColumnInput) => createColumn(boardId, input),
-    onSuccess: async (column) => {
+    onSuccess: (column) => {
       // The backend appends, so the new column goes last, right before Add another column.
       queryClient.setQueryData<Column[]>(columnKeys.list(userId, boardId), (columns) =>
         columns && !columns.some((item) => item.id === column.id) ? [...columns, column] : columns,
       );
-      await queryClient.invalidateQueries({ queryKey: columnKeys.list(userId, boardId) });
+      // Not awaited: the column is already in the cache, so the modal closes without the refetch.
+      void queryClient.invalidateQueries({ queryKey: columnKeys.list(userId, boardId) });
     },
   });
 }

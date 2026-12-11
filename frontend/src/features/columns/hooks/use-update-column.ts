@@ -14,11 +14,12 @@ export function useUpdateColumn(userId: string, boardId: string) {
     mutationFn: ({ columnId, input }: UpdateColumnVariables) =>
       updateColumn(boardId, columnId, input),
     // Not optimistic: the board keeps the old title until the server accepts the new one.
-    onSuccess: async (column) => {
+    onSuccess: (column) => {
       queryClient.setQueryData<Column[]>(columnKeys.list(userId, boardId), (columns) =>
         columns?.map((item) => (item.id === column.id ? column : item)),
       );
-      await queryClient.invalidateQueries({ queryKey: columnKeys.list(userId, boardId) });
+      // Not awaited: the new title is already in the cache, so the modal closes without the refetch.
+      void queryClient.invalidateQueries({ queryKey: columnKeys.list(userId, boardId) });
     },
   });
 }

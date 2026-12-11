@@ -250,6 +250,120 @@ test('rename API errors keep the input and the old title on the board', async ({
   await expect.poll(() => columnTitles(page)).toEqual(['Backlog', 'Done']);
 });
 
+const secondBoardId = '1b2c3d4e-0000-4000-8000-000000000002';
+const secondBoard = { ...board, id: secondBoardId, title: 'Second board' };
+
+/**
+ * Test-only API with two boards, one column each. `hold('GET <boardId>')` (or POST/PATCH)
+ * keeps the next matching response from reaching the browser until the returned release runs;
+ * the server-side change itself happens right away, as with a slow network.
+ */
+async function mockTwoBoardsApi(page: Page) {
+  const columns: Column[] = [
+    { id: columnId(1), boardId, title: 'A column', position: 0, createdAt: now, updatedAt: now },
+    {
+      id: columnId(2),
+      boardId: secondBoardId,
+      title: 'B column',
+      position: 0,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+  const holds = new Map<string, Promise<void>>();
+  const delivery = async (key: string) => {
+    const gate = holds.get(key);
+    holds.delete(key);
+    await gate;
+  };
+  const boardOf = (url: string) => new URL(url).pathname.split('/')[3];
+  const listOf = (id: string) =>
+    columns.filter((column) => column.boardId === id).sort((a, b) => a.position - b.position);
+
+  await page.route('**/api/users/me', (route) => route.fulfill({ status: 200, json: user }));
+  await page.route('**/api/auth/refresh', (route) => route.fulfill({ status: 401, json: {} }));
+  await page.route('**/api/boards', (route) =>
+    route.fulfill({ status: 200, json: [board, secondBoard] }),
+  );
+  await page.route('**/api/boards/*', (route) =>
+    route.fulfill({
+      status: 200,
+      json: boardOf(route.request().url()) === secondBoardId ? secondBoard : board,
+    }),
+  );
+  await page.route('**/api/boards/*/columns', async (route: Route) => {
+    const request = route.request();
+    const id = boardOf(request.url());
+    if (request.method() === 'POST') {
+      const column = {
+        id: columnId(columns.length + 1),
+        boardId: id,
+        title: (request.postDataJSON() as { title: string }).title.trim(),
+        position: listOf(id).length,
+        createdAt: now,
+        updatedAt: now,
+      };
+      columns.push(column);
+      await delivery(`POST ${id}`);
+      return route.fulfill({ status: 201, json: column });
+    }
+    const json = listOf(id);
+    await delivery(`GET ${id}`);
+    return route.fulfill({ status: 200, json });
+  });
+  await page.route('**/api/boards/*/columns/*', async (route: Route) => {
+    const request = route.request();
+    if (request.method() !== 'PATCH') return route.fallback();
+    const id = new URL(request.url()).pathname.split('/').pop();
+    const column = columns.find((item) => item.id === id)!;
+    column.title = (request.postDataJSON() as { title: string }).title.trim();
+    await delivery(`PATCH ${column.boardId}`);
+    return route.fulfill({ status: 200, json: column });
+  });
+
+  return {
+    hold(key: string) {
+      let release!: () => void;
+      holds.set(key, new Promise<void>((resolve) => (release = resolve)));
+      return () => release();
+    },
+  };
+}
+
+test('Edit and Add close once the server saves, without waiting for the list refetch', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const api = await mockTwoBoardsApi(page);
+  await openBoard(page);
+  await expect.poll(() => columnTitles(page)).toEqual(['A column']);
+
+  let releaseList = api.hold(`GET ${boardId}`);
+  const refetched = page.waitForRequest(
+    (request) => request.method() === 'GET' && request.url().endsWith(`${boardId}/columns`),
+  );
+  await page.getByRole('button', { name: 'Edit column A column' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit column' });
+  await edit.getByRole('textbox', { name: 'Title' }).fill('Renamed');
+  await edit.getByRole('button', { name: 'Edit' }).click();
+  await refetched;
+  // The refetch is still held: the saved title is already on the board and the modal is gone.
+  await expect(edit).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit column Renamed' })).toBeFocused();
+  expect(await columnTitles(page)).toEqual(['Renamed']);
+  releaseList();
+
+  releaseList = api.hold(`GET ${boardId}`);
+  await page.getByRole('button', { name: 'Add another column' }).click();
+  const add = page.getByRole('dialog', { name: 'Add column' });
+  await add.getByRole('textbox', { name: 'Title' }).fill('Added');
+  await add.getByRole('button', { name: 'Add' }).click();
+  await expect(add).toBeHidden();
+  expect(await columnTitles(page)).toEqual(['Renamed', 'Added']);
+  releaseList();
+  await expect.poll(() => columnTitles(page)).toEqual(['Renamed', 'Added']);
+});
+
 test('a failed column load recovers with Try again', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await mockColumnsApi(page, ['To Do']);
