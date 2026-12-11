@@ -76,7 +76,11 @@ export function HomePage() {
           : { status: 'loading' };
       activeBoard = {
         status: 'ready',
-        board: { title: boardQuery.data.title, background: boardQuery.data.background },
+        board: {
+          id: boardQuery.data.id,
+          title: boardQuery.data.title,
+          background: boardQuery.data.background,
+        },
         columns,
       };
     } else if (boardQuery.isError) {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Button } from '../../ui';
 import type { WorkspaceColumn as Column, WorkspaceColumnsState } from '../workspace-types';
 import { WorkspaceColumn } from './WorkspaceColumn';
@@ -21,28 +21,71 @@ export function WorkspaceColumns({
   onAddCard,
 }: WorkspaceColumnsProps) {
   const rowRef = useRef<HTMLDivElement>(null);
-  const shownIds = useRef<string[]>([]);
-  const idsKey = state.status === 'ready' ? state.columns.map((column) => column.id).join() : '';
+  const shown = useRef<{ id: string; deleting: boolean }[]>([]);
+  // Ids in order, each marked while its delete is in flight (ids are UUIDs: no ',' or '*').
+  const shownKey =
+    state.status === 'ready'
+      ? state.columns.map((column) => column.id + (column.deleting ? '*' : '')).join()
+      : '';
+  // Where focus waits when the Delete it should go to is busy; it still counts as lost there.
+  const standIn = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const forget = (event: FocusEvent) => {
+      if (event.target !== standIn.current) standIn.current = null;
+    };
+    document.addEventListener('focusin', forget);
+    return () => document.removeEventListener('focusin', forget);
+  }, []);
 
-  // A deleted column takes the focused Delete button with it. Keep keyboard users in place:
-  // focus Delete of the column that moved into its slot, else the new last one, else
-  // Add another column.
+  // A busy Delete is disabled, so the browser drops its focus to the page, and a deleted
+  // column takes its Delete with it. Once a delete settles, bring keyboard users back:
+  // to the Delete that failed (Enter retries), or after a removal to the nearest Delete that
+  // is not busy, starting at the column that took the removed one's slot, else to
+  // Add another column. If the Delete focus belongs on is busy itself, focus waits on that
+  // stand-in and moves on once that delete settles too. Only a column whose delete was in
+  // flight counts as removed, so a refetch or a board change never moves focus (the parent
+  // also remounts this per board).
   useLayoutEffect(() => {
-    const ids = idsKey ? idsKey.split(',') : [];
-    const previous = shownIds.current;
-    shownIds.current = ids;
-    // Only a pure removal counts; another board or a refetch with new columns does not.
-    const removedAt = ids.every((id) => previous.includes(id))
-      ? previous.findIndex((id) => !ids.includes(id))
-      : -1;
+    const now = shownKey
+      ? shownKey
+          .split(',')
+          .map((item) => ({ id: item.replace('*', ''), deleting: item.endsWith('*') }))
+      : [];
+    const previous = shown.current;
+    shown.current = now;
     const row = rowRef.current;
-    if (removedAt === -1 || !row || document.activeElement !== document.body) return;
-    const deletes = row.querySelectorAll<HTMLButtonElement>('.workspace-column__delete');
+    const focused = document.activeElement;
+    const focusLost =
+      !focused ||
+      focused === document.body ||
+      focused === standIn.current ||
+      (row?.contains(focused) && focused.matches(':disabled'));
+    if (!row || !focusLost) return;
+    const deletes = [...row.querySelectorAll<HTMLButtonElement>('.workspace-column__delete')];
+    const wasDeleting = new Set(previous.filter((item) => item.deleting).map((item) => item.id));
+
+    const failed = now.findIndex((item) => !item.deleting && wasDeleting.has(item.id));
+    if (failed !== -1) {
+      deletes[failed]?.focus();
+      standIn.current = null;
+      return;
+    }
+
+    const ids = new Set(now.map((item) => item.id));
+    const removedAt = previous.findIndex((item) => item.deleting && !ids.has(item.id));
+    if (removedAt === -1) return;
+    const slot = previous.slice(0, removedAt).filter((item) => ids.has(item.id)).length;
+    const order = now.map((_, index) => index);
+    const nearest = [...order.slice(slot), ...order.slice(0, slot).reverse()].find(
+      (index) => !now[index].deleting,
+    );
     const next =
-      deletes[Math.min(removedAt, deletes.length - 1)] ??
+      (nearest === undefined ? undefined : deletes[nearest]) ??
       row.querySelector<HTMLButtonElement>('.workspace-columns__add');
     next?.focus();
-  }, [idsKey]);
+    const own = now[Math.min(slot, now.length - 1)];
+    standIn.current = own?.deleting && next ? next : null;
+  }, [shownKey]);
 
   if (state.status === 'loading') {
     return (

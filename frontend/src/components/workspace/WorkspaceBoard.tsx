@@ -118,6 +118,7 @@ export function WorkspaceBoard({
         {idle && <WorkspaceEmptyState onCreateBoard={onCreateBoard} />}
         {activeBoard.status === 'ready' && (
           <WorkspaceColumns
+            key={activeBoard.board.id}
             state={activeBoard.columns}
             onAddColumn={onAddColumn}
             onEditColumn={onEditColumn}

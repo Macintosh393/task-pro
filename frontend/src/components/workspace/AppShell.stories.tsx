@@ -13,7 +13,7 @@ const officeBoard = (
   columnsState: Extract<WorkspaceActiveBoard, { status: 'ready' }>['columns'],
 ): WorkspaceActiveBoard => ({
   status: 'ready',
-  board: { title: 'Project office', background: 'none' },
+  board: { id: 'board-project-office', title: 'Project office', background: 'none' },
   columns: columnsState,
 });
 
@@ -59,7 +59,7 @@ export const WithBackground: Story = {
     ...Filled.args,
     activeBoard: {
       status: 'ready',
-      board: { title: 'Project office', background: 'bg-05' },
+      board: { id: 'board-project-office', title: 'Project office', background: 'bg-05' },
       columns: { status: 'ready', columns },
     },
   },

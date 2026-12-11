@@ -46,7 +46,8 @@ export type WorkspaceActiveBoard =
   | { status: 'error'; onRetry: () => void }
   | {
       status: 'ready';
-      board: { title: string; background: BoardBackground };
+      /** `id` scopes per-board UI state, such as focus after a column delete. */
+      board: { id: string; title: string; background: BoardBackground };
       columns: WorkspaceColumnsState;
     };
 
