@@ -201,19 +201,38 @@ describe('WorkspaceSidebar', () => {
     expect(focused()).toBe(button('Create a new board'));
   });
 
-  it('gives focus back to Delete when a delete fails, unless focus moved on', () => {
+  it('gives focus back to Delete once a delete fails, unless focus moved on', () => {
     const failed = { ...boards[1], deleteError: 'Internal server error' };
-    render(createProps({ boards }));
-    // Browsers move focus from the disabled, pending Delete to the page.
-    render(createProps({ boards: [boards[0], { ...boards[1], deleting: true }] }));
+    const props = createProps({ boards });
+    render(props);
+    const remove = () => {
+      button('Delete Neon Light Project').focus();
+      click(button('Delete Neon Light Project'));
+      // Browsers move focus from the disabled, pending Delete to the page.
+      button('Delete Neon Light Project').blur();
+      render({ ...props, boards: [boards[0], { ...boards[1], deleting: true }] });
+    };
+
+    remove();
+    // The pending state may end before the error arrives; focus waits for the error.
+    render({ ...props, boards });
     expect(document.activeElement).toBe(document.body);
-    render(createProps({ boards: [boards[0], failed] }));
+    render({ ...props, boards: [boards[0], failed] });
     expect(document.activeElement).toBe(button('Delete Neon Light Project'));
 
-    render(createProps({ boards: [boards[0], { ...failed, deleting: true }] }));
+    remove();
     button('Need help?').focus();
-    render(createProps({ boards: [boards[0], failed] }));
+    render({ ...props, boards: [boards[0], failed] });
     expect(document.activeElement).toBe(button('Need help?'));
+  });
+
+  it('does not pull focus to Delete when it was clicked without focus', () => {
+    const props = createProps({ boards });
+    render(props);
+    click(button('Delete Neon Light Project'));
+    render({ ...props, boards: [boards[0], { ...boards[1], deleting: true }] });
+    render({ ...props, boards: [boards[0], { ...boards[1], deleteError: 'Failed' }] });
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('leaves focus alone when it is elsewhere or the list changes in another way', () => {

@@ -19,16 +19,18 @@ export function WorkspaceBoardItem({
   onDelete,
 }: WorkspaceBoardItemProps) {
   const deleteRef = useRef<HTMLButtonElement>(null);
-  const wasDeleting = useRef(false);
-  // A pending Delete is disabled, so the browser drops its focus to the page. If the delete
-  // fails, the row stays: give focus back so the keyboard user can retry with Enter.
+  // Delete was activated while it had focus, so focus belongs back on it if the delete fails.
+  const refocusDelete = useRef(false);
+  // A pending Delete is disabled, so the browser drops its focus to the page. Once the
+  // failure shows (the error keeps the row's actions visible), give focus back so the
+  // keyboard user can retry with Enter, unless focus has moved on meanwhile.
   useLayoutEffect(() => {
-    const finished = wasDeleting.current && !board.deleting;
-    wasDeleting.current = Boolean(board.deleting);
-    if (finished && (!document.activeElement || document.activeElement === document.body)) {
+    if (board.deleting || !board.deleteError || !refocusDelete.current) return;
+    refocusDelete.current = false;
+    if (!document.activeElement || document.activeElement === document.body) {
       deleteRef.current?.focus();
     }
-  }, [board.deleting]);
+  }, [board.deleting, board.deleteError]);
 
   const actionClass = cn(
     'size-6 min-h-6 text-sidebar-label enabled:hover:text-sidebar focus-visible:outline-focus-ring-sidebar',
@@ -80,7 +82,10 @@ export function WorkspaceBoardItem({
         aria-label={`Delete ${board.title}`}
         loading={board.deleting}
         className={actionClass}
-        onClick={() => onDelete(board)}
+        onClick={(event) => {
+          refocusDelete.current = document.activeElement === event.currentTarget;
+          onDelete(board);
+        }}
       />
       {board.deleteError && (
         <p
