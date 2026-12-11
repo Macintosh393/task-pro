@@ -2,29 +2,57 @@ import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-q
 import { useEffect, useRef, useState } from 'react';
 import { serverErrorMessage } from '../../../lib/form-errors';
 import { deleteBoard } from '../api/boards.api';
-import { boardKeys } from '../queries/board-queries';
+import { boardKeys, responseStatus } from '../queries/board-queries';
 import type { Board } from '../types';
 
 export const deleteBoardErrorFallback = 'Could not delete the board. Please try again.';
 
 /**
- * Called once the server confirmed the delete, before the board leaves the cache.
+ * Called once the server confirmed the delete (or that the board was already gone),
+ * before the board leaves the cache.
  * `neighbour` is the board that takes its place in the list: the next one, else the
  * previous one, else `undefined` when no boards remain.
  */
 export type BoardDeletedHandler = (boardId: string, neighbour: Board | undefined) => unknown;
 
+/** A board that is already gone (e.g. deleted in another tab) counts as deleted. */
+async function deleteBoardIfPresent(boardId: string): Promise<void> {
+  try {
+    await deleteBoard(boardId);
+  } catch (error) {
+    if (responseStatus(error) !== 404) throw error;
+  }
+}
+
+/**
+ * The board that takes the deleted one's place: the next one, else the previous one.
+ * A refetch during the delete may already have dropped the board (and some of its
+ * neighbours), so its place is looked up in the list as it was when the delete started,
+ * and the nearest board that is still listed wins.
+ */
+function neighbourOf(boardId: string, current: Board[], before: Board[]): Board | undefined {
+  const index = current.findIndex((board) => board.id === boardId);
+  if (index !== -1) return current[index + 1] ?? current[index - 1];
+  const at = before.findIndex((board) => board.id === boardId);
+  const candidates = at === -1 ? [] : [...before.slice(at + 1), ...before.slice(0, at).reverse()];
+  for (const candidate of candidates) {
+    const listed = current.find((board) => board.id === candidate.id);
+    if (listed) return listed;
+  }
+  return current[0];
+}
+
 export function useDeleteBoard(userId: string, onDeleted?: BoardDeletedHandler) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: boardKeys.deletion(userId),
-    mutationFn: deleteBoard,
+    mutationFn: deleteBoardIfPresent,
+    onMutate: () => queryClient.getQueryData<Board[]>(boardKeys.list(userId)) ?? [],
     // Not optimistic: the board stays in the list (and open) until the server confirms.
-    onSuccess: async (_data, boardId) => {
+    onSuccess: async (_data, boardId, listBefore) => {
       const listKey = boardKeys.list(userId);
       const boards = queryClient.getQueryData<Board[]>(listKey) ?? [];
-      const index = boards.findIndex((board) => board.id === boardId);
-      const neighbour = index === -1 ? undefined : (boards[index + 1] ?? boards[index - 1]);
+      const neighbour = neighbourOf(boardId, boards, listBefore);
       // Leave the deleted board first (e.g. navigate away), so that nothing still shows
       // it when its detail and columns are dropped below and nothing refetches them.
       await onDeleted?.(boardId, neighbour);

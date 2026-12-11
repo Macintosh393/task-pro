@@ -13,7 +13,7 @@ export const boardKeys = {
   deletion: (userId: string) => [...boardKeys.user(userId), 'delete'] as const,
 };
 
-function responseStatus(error: unknown): number | undefined {
+export function responseStatus(error: unknown): number | undefined {
   return (error as { response?: { status?: number } } | null)?.response?.status;
 }
 

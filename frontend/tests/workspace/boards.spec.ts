@@ -36,7 +36,16 @@ async function mockBoardsApi(page: Page, initial: Board[] = []) {
     created: 0,
     failDelete: false,
     deleteGate: null as Promise<void> | null,
+    /** Per board: holds the 204 back after the board was already deleted on the server. */
+    deleteResponseGates: {} as Record<string, Promise<void>>,
     deleted: [] as string[],
+    /** Deletes a board on the server only, as another client would. */
+    deleteElsewhere: (id: string) => {
+      boards.splice(
+        boards.findIndex((item) => item.id === id),
+        1,
+      );
+    },
   };
   await page.route('**/api/users/me', (route) => route.fulfill({ status: 200, json: user }));
   await page.route('**/api/auth/refresh', (route) => route.fulfill({ status: 401, json: {} }));
@@ -72,6 +81,7 @@ async function mockBoardsApi(page: Page, initial: Board[] = []) {
       }
       boards.splice(boards.indexOf(board), 1);
       state.deleted.push(board.id);
+      await state.deleteResponseGates[board.id];
       return route.fulfill({ status: 204 });
     }
     return board
@@ -451,6 +461,49 @@ test('a failed keyboard delete gives focus back to Delete, so Enter retries', as
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`boardId=${plainId}$`));
   expect(state.deleted).toEqual([officeId]);
+});
+
+test('the open board deleted after its neighbour is gone opens a board that remains', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockBoardsApi(page, threeBoards());
+  let release = () => {};
+  state.deleteResponseGates[officeId] = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.goto('/home?boardId=' + officeId);
+  const nav = await navigation(page);
+
+  await nav.getByRole('button', { name: 'Delete Project office' }).click();
+  await expect.poll(() => state.deleted).toEqual([officeId]);
+  await nav.getByRole('button', { name: 'Plain board', exact: true }).hover();
+  await nav.getByRole('button', { name: 'Delete Plain board' }).click();
+  // The refetched list no longer has either board, while the first 204 is still held back.
+  await expect(nav.locator('li > button[title]')).toHaveText(['Third board']);
+  await expect(page).toHaveURL(new RegExp(`boardId=${officeId}$`));
+
+  release();
+  await expect(page).toHaveURL(new RegExp(`boardId=${thirdId}$`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Third board' })).toBeVisible();
+});
+
+test('a board already deleted elsewhere leaves the list and the workspace on 404', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockBoardsApi(page, threeBoards());
+  await page.goto('/home?boardId=' + officeId);
+  const nav = await navigation(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'Project office' })).toBeVisible();
+
+  state.deleteElsewhere(officeId);
+  await nav.getByRole('button', { name: 'Delete Project office' }).click();
+
+  await expect(nav.getByRole('button', { name: 'Project office', exact: true })).toHaveCount(0);
+  await expect(nav.getByRole('alert')).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`boardId=${plainId}$`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Plain board' })).toBeVisible();
 });
 
 for (const theme of ['dark', 'light', 'violet']) {

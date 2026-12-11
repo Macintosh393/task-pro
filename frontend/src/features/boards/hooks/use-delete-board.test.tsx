@@ -80,7 +80,7 @@ it('deletes without confirmation and drops the board, its detail and columns aft
     removal = result.current.remove(middle.id);
   });
   await act(async () => {});
-  expect(api.deleteBoard).toHaveBeenCalledExactlyOnceWith(middle.id, expect.anything());
+  expect(api.deleteBoard).toHaveBeenCalledExactlyOnceWith(middle.id);
   expect(result.current.isDeleting(middle.id)).toBe(true);
   expect(result.current.isDeleting(first.id)).toBe(false);
   // Not optimistic: the board is still there while the request runs.
@@ -122,6 +122,44 @@ it('reports no neighbour when the only board is deleted', async () => {
   await act(() => result.current.remove(first.id));
 
   expect(onDeleted).toHaveBeenCalledExactlyOnceWith(first.id, undefined);
+});
+
+it('reports the nearest board still listed when a refetch already dropped the deleted one', async () => {
+  const slow = deferred();
+  vi.mocked(api.deleteBoard).mockReturnValueOnce(slow.promise).mockResolvedValueOnce();
+  const onDeleted = vi.fn();
+  const { result, queryClient } = renderHook(onDeleted);
+
+  let removal!: Promise<void>;
+  act(() => {
+    removal = result.current.remove(first.id);
+  });
+  await act(() => result.current.remove(middle.id));
+  // The list refetched after the second delete: the server already dropped both boards.
+  act(() => queryClient.setQueryData(boardKeys.list('u1'), [last]));
+
+  await act(async () => {
+    slow.resolve();
+    await removal;
+  });
+  expect(onDeleted).toHaveBeenLastCalledWith(first.id, last);
+});
+
+it('treats a board that is already gone (404) as deleted', async () => {
+  vi.mocked(api.deleteBoard).mockRejectedValue({
+    response: { status: 404, data: { message: 'Board not found' } },
+  });
+  vi.mocked(api.getBoards).mockResolvedValue([first, last]);
+  const onDeleted = vi.fn();
+  const { result, queryClient } = renderHook(onDeleted);
+
+  await act(() => result.current.remove(middle.id));
+
+  expect(onDeleted).toHaveBeenCalledExactlyOnceWith(middle.id, last);
+  expect(result.current.errorFor(middle.id)).toBeUndefined();
+  expect(list(queryClient)).toEqual([first, last]);
+  expect(queryClient.getQueryData(boardKeys.detail('u1', middle.id))).toBeUndefined();
+  expect(queryClient.getQueryData(columnsKey(middle.id))).toBeUndefined();
 });
 
 it('lets the handler finish (e.g. navigate away) before the board leaves the cache', async () => {
