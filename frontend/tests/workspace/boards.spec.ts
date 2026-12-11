@@ -57,7 +57,8 @@ async function mockBoardsApi(page: Page, initial: Board[] = []) {
   await page.route('**/api/boards/*/columns', (route) => route.fulfill({ status: 200, json: [] }));
   await page.route('**/api/boards/*', (route: Route) => {
     const request = route.request();
-    const id = new URL(request.url()).pathname.split('/').at(-1);
+    // Like PostgreSQL, the id matches in any letter case.
+    const id = new URL(request.url()).pathname.split('/').at(-1)?.toLowerCase();
     const board = boards.find((item) => item.id === id);
     if (board && request.method() === 'PATCH') {
       if (state.failUpdate) {
@@ -344,6 +345,30 @@ test('a failed edit keeps the modal open with the entered values', async ({ page
   await modal.getByRole('button', { name: 'Edit' }).click();
   await expect(modal).toBeHidden();
   await expect(page.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible();
+});
+
+test('a board opened by an upper-case id shows its edit right away', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockBoardsApi(page, [makeBoard(officeId, 'Project office', 'star', 'bg-02')]);
+  await page.goto('/home?boardId=' + officeId.toUpperCase());
+  await expect(page.getByRole('heading', { level: 1, name: 'Project office' })).toBeVisible();
+  const nav = await navigation(page);
+  await expect(nav.getByRole('button', { name: 'Project office', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  await nav.getByRole('button', { name: 'Edit Project office' }).click();
+  const modal = page.getByRole('dialog', { name: 'Edit board' });
+  await modal.getByRole('textbox', { name: 'Title' }).fill('Launch plan');
+  await modal.getByRole('radio', { name: 'Background 9' }).check();
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal).toBeHidden();
+  await expect(nav.getByRole('button', { name: 'Launch plan', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible();
+  await expect(page.locator('section.workspace-board')).toHaveCSS(
+    'background-image',
+    /bg-09-desktop/,
+  );
 });
 
 for (const theme of ['dark', 'light', 'violet']) {

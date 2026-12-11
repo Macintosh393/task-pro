@@ -61,7 +61,9 @@ const homeRoute = createRoute({
   getParentRoute: () => authenticatedRoute,
   path: '/home',
   // The raw id is kept: a malformed boardId must show "not found", not silently vanish.
-  validateSearch: z.object({ boardId: z.string().optional().catch(undefined) }),
+  // It is lower-cased like the ids the API returns (UUIDs ignore case), so a link with an
+  // upper-case id shares the cache entries that list, edit and selection use.
+  validateSearch: z.object({ boardId: z.string().toLowerCase().optional().catch(undefined) }),
   component: HomePage,
 });
 
