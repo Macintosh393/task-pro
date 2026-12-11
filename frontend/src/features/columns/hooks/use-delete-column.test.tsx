@@ -4,7 +4,7 @@ import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { setupDomTest } from '../../../test/setupDomTest';
 import * as api from '../api/columns.api';
-import { columnKeys } from '../queries/column-queries';
+import { columnKeys, columnsQueryOptions } from '../queries/column-queries';
 import type { Column } from '../types';
 import { boardKeys } from '../../boards/queries/board-queries';
 import { useColumnDeletion } from './use-delete-column';
@@ -172,4 +172,27 @@ it('drops a column that is already gone on the server (404) instead of showing a
   expect(result.current.isDeleting(doing.id)).toBe(false);
   // The board may be gone as well; its detail (and the columns under it) is fetched again.
   expect(invalidate).toHaveBeenCalledWith({ queryKey: boardKeys.detail('u1', boardA) });
+});
+
+it('does not let a list response that was in flight bring a deleted column back', async () => {
+  const staleList = deferred();
+  vi.mocked(api.getColumns).mockReturnValueOnce(
+    staleList.promise.then(() => [todo, doing, done]) as Promise<Column[]>,
+  );
+  vi.mocked(api.deleteColumn).mockResolvedValue(undefined);
+  const { result, queryClient } = renderHook();
+  // A refetch answered before the delete: its body still lists the deleted column.
+  void queryClient.fetchQuery(columnsQueryOptions('u1', boardA)).catch(() => {});
+  await act(async () => {});
+  expect(api.getColumns).toHaveBeenCalledOnce();
+
+  await act(() => result.current.remove(doing.id));
+  expect(listA(queryClient)).toEqual([todo, done]);
+  await act(async () => {
+    staleList.resolve();
+    await staleList.promise;
+  });
+  expect(listA(queryClient)).toEqual([todo, done]);
+  // Still marked for a fresh fetch, so the next visit of the board asks the server again.
+  expect(queryClient.getQueryState(columnKeys.list('u1', boardA))?.isInvalidated).toBe(true);
 });

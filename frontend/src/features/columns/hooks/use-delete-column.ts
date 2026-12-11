@@ -29,6 +29,9 @@ export function useDeleteColumn(userId: string, boardId: string) {
     // Not optimistic: the column and its cards stay on the board until the server confirms.
     onSuccess: async ({ alreadyGone }, columnId) => {
       const list = columnKeys.list(userId, boardId);
+      // A list request still in flight may have been answered before the delete and would
+      // bring the column back when it lands; drop it; the invalidation below fetches anew.
+      await queryClient.cancelQueries({ queryKey: list });
       queryClient.setQueryData<Column[]>(list, (columns) =>
         columns?.filter((column) => column.id !== columnId),
       );
