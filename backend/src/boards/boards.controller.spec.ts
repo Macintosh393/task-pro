@@ -3,6 +3,7 @@ import { NotFoundException } from '@nestjs/common';
 import { BoardsController } from './boards.controller.js';
 import type { BoardsService } from './boards.service.js';
 import { CreateBoardDto } from './dto/create-board.dto.js';
+import { UpdateBoardDto } from './dto/update-board.dto.js';
 import type { Board } from './entities/board.entity.js';
 
 describe('BoardsController', () => {
@@ -11,6 +12,7 @@ describe('BoardsController', () => {
     create: ReturnType<typeof vi.fn>;
     findAllByUser: ReturnType<typeof vi.fn>;
     findOneOwnedOrFail: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
   };
 
   const userId = '11111111-1111-4111-8111-111111111111';
@@ -22,6 +24,7 @@ describe('BoardsController', () => {
       create: vi.fn(),
       findAllByUser: vi.fn(),
       findOneOwnedOrFail: vi.fn(),
+      update: vi.fn(),
     };
 
     controller = new BoardsController(boardsService as unknown as BoardsService);
@@ -59,5 +62,21 @@ describe('BoardsController', () => {
     boardsService.findOneOwnedOrFail.mockRejectedValue(new NotFoundException('Board not found'));
 
     await expect(controller.findOne(userId, boardId)).rejects.toThrow(NotFoundException);
+  });
+
+  it('update() passes the session user, the path id and the dto to the service', async () => {
+    const dto = Object.assign(new UpdateBoardDto(), { title: 'Renamed' });
+    boardsService.update.mockResolvedValue(board);
+
+    const result = await controller.update(userId, boardId, dto);
+
+    expect(boardsService.update).toHaveBeenCalledWith(userId, boardId, dto);
+    expect(result).toBe(board);
+  });
+
+  it('update() propagates NotFoundException', async () => {
+    boardsService.update.mockRejectedValue(new NotFoundException('Board not found'));
+
+    await expect(controller.update(userId, boardId, new UpdateBoardDto())).rejects.toThrow(NotFoundException);
   });
 });
