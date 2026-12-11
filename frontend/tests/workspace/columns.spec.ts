@@ -415,6 +415,38 @@ test('a column created before switching boards lands only on its own board', asy
   await expect.poll(() => columnTitles(page)).toEqual(['A column', 'Created on A']);
 });
 
+test('Back and Forward do not reopen a column modal left open on the board', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockTwoBoardsApi(page);
+  await openBoard(page);
+  await selectBoard(page, 'Second board', ['B column']);
+  await selectBoard(page, 'Project office', ['A column']);
+  const edit = page.getByRole('dialog', { name: 'Edit column' });
+  const add = page.getByRole('dialog', { name: 'Add column' });
+  const heading = (name: string) => page.getByRole('heading', { level: 1, name });
+
+  await page.getByRole('button', { name: 'Edit column A column' }).click();
+  await expect(edit).toBeVisible();
+  await page.goBack();
+  await expect(heading('Second board')).toBeVisible();
+  await expect(edit).toBeHidden();
+  await page.goForward();
+  await expect(heading('Project office')).toBeVisible();
+  // A modal dialog would make the board inert, so this click also proves Edit stayed closed.
+  await page.getByRole('button', { name: 'Add another column' }).click({ timeout: 5_000 });
+  await expect(add).toBeVisible();
+  await expect(edit).toBeHidden();
+
+  await page.goBack();
+  await expect(heading('Second board')).toBeVisible();
+  await expect(add).toBeHidden();
+  await page.goForward();
+  await expect(heading('Project office')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit column A column' }).click({ timeout: 5_000 });
+  await expect(edit).toBeVisible();
+  await expect(add).toBeHidden();
+});
+
 test('a failed column load recovers with Try again', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await mockColumnsApi(page, ['To Do']);

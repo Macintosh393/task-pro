@@ -37,6 +37,10 @@ export function HomePage() {
     boardId: string;
     column: WorkspaceColumn;
   } | null>(null);
+  // Leaving the board (a board link, Back or Forward) dismisses its modals for good: coming back
+  // through browser history must not reopen a modal the user never confirmed or closed.
+  if (addingColumnTo !== null && addingColumnTo !== boardId) setAddingColumnTo(null);
+  if (editingColumn !== null && editingColumn.boardId !== boardId) setEditingColumn(null);
 
   const boardsQuery = useQuery({ ...boardsQueryOptions(userId), enabled: Boolean(userId) });
   const validBoardId = boardId !== undefined && boardIdSchema.safeParse(boardId).success;
