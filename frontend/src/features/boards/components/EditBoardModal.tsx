@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from 'react';
+import { useRef, type RefObject } from 'react';
 import { Modal } from '../../../components/ui';
 import { useUpdateBoard } from '../hooks/use-update-board';
 import type { Board, BoardInput, UpdateBoardInput } from '../types';
@@ -47,22 +47,22 @@ interface EditBoardFormProps {
 
 function EditBoardForm({ board, userId, titleRef, onSaved }: EditBoardFormProps) {
   const updateBoard = useUpdateBoard(userId);
-  // The values the form opened with, kept even if the board changes meanwhile (e.g. saved
-  // in another tab). Only the fields the user changed from them are sent, so saving here
-  // never reverts a field this form did not touch.
-  const [initialValues] = useState<BoardInput>(() => ({
+  // The board as this tab knows it now. BoardForm moves untouched fields along when it
+  // changes, so only the fields the user changed differ from it, and only those are sent:
+  // saving never reverts a field saved meanwhile elsewhere (e.g. in another tab).
+  const current: BoardInput = {
     title: board.title,
     icon: board.icon,
     background: board.background,
-  }));
+  };
   return (
     <BoardForm
-      initialValues={initialValues}
+      initialValues={current}
       submitLabel="Edit"
       errorFallback="Could not save the board. Please try again."
       titleRef={titleRef}
       save={(input) =>
-        updateBoard.mutateAsync({ boardId: board.id, input: changedFields(initialValues, input) })
+        updateBoard.mutateAsync({ boardId: board.id, input: changedFields(current, input) })
       }
       onSaved={onSaved}
     />

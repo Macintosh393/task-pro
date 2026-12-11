@@ -145,10 +145,24 @@ it('sends only the fields changed in this form, so it keeps a title saved elsewh
   const { render, onSaved } = setup();
   // The list catches up with a title saved in another tab while this form is open.
   render({ board: { ...office, title: 'Renamed in another tab' } });
+  // The untouched title follows, so the form shows what saving keeps.
+  expect(titleInput().value).toBe('Renamed in another tab');
   act(() => dom.host.querySelector<HTMLInputElement>('input[value="bg-15"]')!.click());
   await submit();
   expect(api.updateBoard).toHaveBeenCalledExactlyOnceWith(office.id, { background: 'bg-15' });
   expect(onSaved).toHaveBeenCalledExactlyOnceWith(saved);
+});
+
+it('keeps and sends a title the user typed when the board changes meanwhile', async () => {
+  vi.mocked(api.updateBoard).mockResolvedValue({ ...office, title: 'Typed here' });
+  vi.mocked(api.getBoards).mockResolvedValue([office, other]);
+  const { render } = setup();
+  typeTitle('Typed here');
+  render({ board: { ...office, title: 'Renamed in another tab', icon: 'hexagon' } });
+  expect(titleInput().value).toBe('Typed here');
+  expect(checked('board-icon')).toBe('hexagon');
+  await submit();
+  expect(api.updateBoard).toHaveBeenCalledExactlyOnceWith(office.id, { title: 'Typed here' });
 });
 
 it('sends an empty update when nothing was changed', async () => {

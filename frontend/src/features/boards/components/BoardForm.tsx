@@ -56,6 +56,20 @@ export function BoardForm({
     },
   });
 
+  // If the starting values change while the form is open (e.g. the board was saved in
+  // another tab and the list caught up), fields the user has not changed follow them, so
+  // the form never shows a stale value next to the user's own edits.
+  const previousInitialValues = useRef(initialValues);
+  useEffect(() => {
+    const before = previousInitialValues.current;
+    previousInitialValues.current = initialValues;
+    for (const name of ['title', 'icon', 'background'] as const) {
+      if (initialValues[name] !== before[name] && form.getFieldValue(name) === before[name]) {
+        form.setFieldValue(name, initialValues[name], { dontUpdateMeta: true });
+      }
+    }
+  }, [form, initialValues]);
+
   return (
     <form
       noValidate
