@@ -35,22 +35,25 @@ export function HomePage() {
 
   const boardsQuery = useQuery({ ...boardsQueryOptions(userId), enabled: Boolean(userId) });
   const validBoardId = boardId !== undefined && boardIdSchema.safeParse(boardId).success;
+  // UUIDs are case-insensitive and the server answers with lowercase ids. Caching the open
+  // board under that same id lets a delete drop it however its address was typed.
+  const openBoardId = validBoardId ? boardId.toLowerCase() : '';
   // Keyed by boardId: a late response for a previous selection lands in its own cache entry
   // and never replaces the board the route points at now.
   const boardQuery = useQuery({
-    ...boardQueryOptions(queryClient, userId, validBoardId ? boardId : ''),
+    ...boardQueryOptions(queryClient, userId, openBoardId),
     enabled: Boolean(userId) && validBoardId,
   });
   // Fetched alongside the board; a missing board is reported by the board query.
   const columnsQuery = useQuery({
-    ...columnsQueryOptions(userId, validBoardId ? boardId : ''),
+    ...columnsQueryOptions(userId, openBoardId),
     enabled: Boolean(userId) && validBoardId,
   });
 
   // Deleting needs no confirmation; the board stays until the server confirms the delete.
   // If it is the open board, the one that takes its place in the list opens instead.
   const boardDeletion = useBoardDeletion(userId, async (deletedId, neighbour) => {
-    if (boardId?.toLowerCase() !== deletedId.toLowerCase()) return;
+    if (openBoardId !== deletedId.toLowerCase()) return;
     await navigate({
       to: '/home',
       search: neighbour ? { boardId: neighbour.id } : {},
@@ -122,7 +125,7 @@ export function HomePage() {
         onDeleteBoard={(board) => void boardDeletion.remove(board.id)}
         onRetryBoards={() => void boardsQuery.refetch()}
         onAddColumn={() => {
-          if (validBoardId) setAddingColumnTo(boardId);
+          if (validBoardId) setAddingColumnTo(openBoardId);
         }}
         onLogout={handleLogout}
         logoutPending={loggingOut}
@@ -140,9 +143,9 @@ export function HomePage() {
       />
       {validBoardId && (
         <AddColumnModal
-          open={addingColumnTo === boardId}
+          open={addingColumnTo === openBoardId}
           userId={userId}
-          boardId={boardId}
+          boardId={openBoardId}
           onClose={() => setAddingColumnTo(null)}
           onCreated={() => setAddingColumnTo(null)}
         />

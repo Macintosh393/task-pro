@@ -72,7 +72,8 @@ async function mockBoardsApi(page: Page, initial: Board[] = []) {
   await page.route('**/api/boards/*/columns', (route) => route.fulfill({ status: 200, json: [] }));
   await page.route('**/api/boards/*', async (route: Route) => {
     const request = route.request();
-    const id = new URL(request.url()).pathname.split('/').at(-1);
+    // UUIDs are case-insensitive on the server; it always answers with lowercase ids.
+    const id = new URL(request.url()).pathname.split('/').at(-1)?.toLowerCase();
     const board = boards.find((item) => item.id === id);
     if (board && request.method() === 'DELETE') {
       await state.deleteGate;
@@ -486,6 +487,25 @@ test('the open board deleted after its neighbour is gone opens a board that rema
   release();
   await expect(page).toHaveURL(new RegExp(`boardId=${thirdId}$`));
   await expect(page.getByRole('heading', { level: 1, name: 'Third board' })).toBeVisible();
+});
+
+test('Back does not show a deleted board first opened by its uppercase id', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockBoardsApi(page, threeBoards());
+  await page.goto('/home?boardId=' + officeId.toUpperCase());
+  await expect(page.getByRole('heading', { level: 1, name: 'Project office' })).toBeVisible();
+  const nav = await navigation(page);
+  await nav.getByRole('button', { name: 'Plain board', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Plain board' })).toBeVisible();
+
+  await nav.getByRole('button', { name: 'Project office', exact: true }).hover();
+  await nav.getByRole('button', { name: 'Delete Project office' }).click();
+  await expect(nav.getByRole('button', { name: 'Project office', exact: true })).toHaveCount(0);
+
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`boardId=${officeId.toUpperCase()}$`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Board not found' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Project office' })).toHaveCount(0);
 });
 
 test('a board already deleted elsewhere leaves the list and the workspace on 404', async ({
