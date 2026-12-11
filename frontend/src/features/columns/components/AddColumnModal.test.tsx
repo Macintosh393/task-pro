@@ -36,7 +36,8 @@ beforeEach(() => {
   };
 });
 
-afterEach(() => vi.clearAllMocks());
+// Reset, not just clear: some tests leave getColumns pending forever.
+afterEach(() => vi.resetAllMocks());
 
 function renderModal(props: Partial<Parameters<typeof AddColumnModal>[0]> = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

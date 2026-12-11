@@ -363,10 +363,14 @@ test('Edit and Add close once the server saves, without waiting for the list ref
   releaseList();
 
   releaseList = api.hold(`GET ${boardId}`);
+  const refetchedAfterAdd = page.waitForRequest(
+    (request) => request.method() === 'GET' && request.url().endsWith(`${boardId}/columns`),
+  );
   await page.getByRole('button', { name: 'Add another column' }).click();
   const add = page.getByRole('dialog', { name: 'Add column' });
   await add.getByRole('textbox', { name: 'Title' }).fill('Added');
   await add.getByRole('button', { name: 'Add' }).click();
+  await refetchedAfterAdd;
   await expect(add).toBeHidden();
   expect(await columnTitles(page)).toEqual(['Renamed', 'Added']);
   releaseList();
@@ -391,6 +395,8 @@ test('a column created before switching boards lands only on its own board', asy
   await expect(modal).toBeHidden();
   await selectBoard(page, 'Second board', ['B column']);
 
+  // Both lists are fresh in the cache (staleTime 5 min), so selecting B made no request of
+  // its own; any GET of B from here on comes from the response for A.
   let secondBoardRefetched = false;
   page.on('request', (request) => {
     if (request.method() === 'GET' && request.url().endsWith(`${secondBoardId}/columns`)) {
