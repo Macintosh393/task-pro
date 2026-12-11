@@ -27,6 +27,7 @@ type Order = Partial<Record<'createdAt' | 'id', 'ASC' | 'DESC'>>;
  * `order` option passed by the caller (createdAt, id; first key wins), which is
  * all BoardsService relies on. Without `order`, rows come back in insertion order.
  * `update` applies the changes to every matching row and reports how many matched.
+ * `delete` removes every matching row and reports how many it removed.
  */
 function createFakeBoardsRepository() {
   const rows: Board[] = [];
@@ -81,6 +82,12 @@ function createFakeBoardsRepository() {
 
       return Promise.resolve({ affected: matched.length, raw: [], generatedMaps: [] });
     }),
+    delete: vi.fn((where: Where) => {
+      const before = rows.length;
+      rows.splice(0, rows.length, ...rows.filter((board) => !matches(board, where)));
+
+      return Promise.resolve({ affected: before - rows.length, raw: [] });
+    }),
   };
 }
 
@@ -102,6 +109,13 @@ describe('BoardsController (e2e)', () => {
       .set(bearer(sub))
       .send(body as Record<string, unknown>);
   const readBoard = (sub: string, id: string) => request(app.getHttpServer()).get(`/api/boards/${id}`).set(bearer(sub));
+  const deleteBoard = (sub: string, id: string) =>
+    request(app.getHttpServer()).delete(`/api/boards/${id}`).set(bearer(sub));
+  const listTitles = async (sub: string) => {
+    const response = await request(app.getHttpServer()).get('/api/boards').set(bearer(sub)).expect(200);
+
+    return (response.body as { title: string }[]).map((board) => board.title);
+  };
 
   beforeEach(async () => {
     repository = createFakeBoardsRepository();
@@ -137,6 +151,7 @@ describe('BoardsController (e2e)', () => {
       ['GET /api/boards', (r: request.Agent) => r.get('/api/boards')],
       [`GET /api/boards/:id`, (r: request.Agent) => r.get(`/api/boards/${someId}`)],
       [`PATCH /api/boards/:id`, (r: request.Agent) => r.patch(`/api/boards/${someId}`).send({ title: 'Board' })],
+      [`DELETE /api/boards/:id`, (r: request.Agent) => r.delete(`/api/boards/${someId}`)],
     ] as const;
 
     it.each(routes)('%s rejects a request without credentials', async (_name, send) => {
@@ -146,6 +161,7 @@ describe('BoardsController (e2e)', () => {
       expect(repository.find).not.toHaveBeenCalled();
       expect(repository.findOne).not.toHaveBeenCalled();
       expect(repository.update).not.toHaveBeenCalled();
+      expect(repository.delete).not.toHaveBeenCalled();
     });
 
     it.each(routes)('%s rejects a garbage token', async (_name, send) => {
@@ -609,6 +625,84 @@ describe('BoardsController (e2e)', () => {
 
       expect(updated.body).not.toHaveProperty('userId');
       expect(updated.body).not.toHaveProperty('user');
+    });
+  });
+
+  describe('delete', () => {
+    it('answers 204 without a body and the board is gone from read and list', async () => {
+      const created = await createBoard(userA, { title: 'Roadmap' }).expect(201);
+
+      const response = await deleteBoard(userA, created.body.id).expect(204);
+
+      expect(response.text).toBe('');
+      await request(app.getHttpServer()).get(`/api/boards/${created.body.id}`).set(bearer(userA)).expect(404);
+      expect(await listTitles(userA)).toEqual([]);
+    });
+
+    it('keeps the other boards in their order', async () => {
+      const base = new Date('2026-01-01T00:00:00.000Z').getTime();
+      const ids: string[] = [];
+      for (const [index, title] of ['first', 'second', 'third'].entries()) {
+        repository.clock.now = new Date(base + index * 1000);
+        ids.push((await createBoard(userA, { title }).expect(201)).body.id as string);
+      }
+
+      await deleteBoard(userA, ids[1]).expect(204);
+
+      expect(await listTitles(userA)).toEqual(['first', 'third']);
+    });
+
+    it('answers 404 when the board was already deleted', async () => {
+      const created = await createBoard(userA).expect(201);
+      await deleteBoard(userA, created.body.id).expect(204);
+
+      const response = await deleteBoard(userA, created.body.id).expect(404);
+
+      expect(response.body.message).toBe('Board not found');
+    });
+
+    it('accepts an upper-case UUID', async () => {
+      const created = await createBoard(userA).expect(201);
+
+      await deleteBoard(userA, (created.body.id as string).toUpperCase()).expect(204);
+
+      expect(repository.rows).toHaveLength(0);
+    });
+
+    it('rejects a malformed board id with 400', async () => {
+      await deleteBoard(userA, 'not-a-uuid').expect(400);
+
+      expect(repository.delete).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for an unknown id without leaking it', async () => {
+      const id = randomUUID();
+
+      const response = await deleteBoard(userA, id).expect(404);
+
+      expect(JSON.stringify(response.body)).not.toContain(id);
+    });
+
+    it("answers 404 for another user's board, the same as for an unknown id, and keeps it", async () => {
+      const own = await createBoard(userA, { title: 'Secret' }).expect(201);
+
+      const foreign = await deleteBoard(userB, own.body.id);
+      const unknown = await deleteBoard(userB, randomUUID());
+
+      expect(foreign.status).toBe(404);
+      expect(foreign.body).toEqual(unknown.body);
+      expect(JSON.stringify(foreign.body)).not.toContain('Secret');
+      expect(await listTitles(userA)).toEqual(['Secret']);
+    });
+
+    it("deletes only the owner's board when both users have one", async () => {
+      const own = await createBoard(userA, { title: 'A board' }).expect(201);
+      await createBoard(userB, { title: 'B board' }).expect(201);
+
+      await deleteBoard(userA, own.body.id).expect(204);
+
+      expect(await listTitles(userA)).toEqual([]);
+      expect(await listTitles(userB)).toEqual(['B board']);
     });
   });
 });

@@ -10,6 +10,7 @@ import {
   CreateBoardModal,
   EditBoardModal,
   isBoardNotFound,
+  useBoardDeletion,
 } from '../../features/boards';
 import { AddColumnModal, columnsQueryOptions, EditColumnModal } from '../../features/columns';
 import { WorkspaceView } from '../../components/workspace/WorkspaceView';
@@ -48,19 +49,34 @@ export function HomePage() {
 
   const boardsQuery = useQuery({ ...boardsQueryOptions(userId), enabled: Boolean(userId) });
   const validBoardId = boardId !== undefined && boardIdSchema.safeParse(boardId).success;
+  // UUIDs are case-insensitive and the server answers with lowercase ids. Caching the open
+  // board under that same id lets a delete drop it however its address was typed.
+  const openBoardId = validBoardId ? boardId.toLowerCase() : '';
   // Keyed by boardId: a late response for a previous selection lands in its own cache entry
   // and never replaces the board the route points at now.
   const boardQuery = useQuery({
-    ...boardQueryOptions(queryClient, userId, validBoardId ? boardId : ''),
+    ...boardQueryOptions(queryClient, userId, openBoardId),
     enabled: Boolean(userId) && validBoardId,
   });
   // Fetched alongside the board; a missing board is reported by the board query.
   const columnsQuery = useQuery({
-    ...columnsQueryOptions(userId, validBoardId ? boardId : ''),
+    ...columnsQueryOptions(userId, openBoardId),
     enabled: Boolean(userId) && validBoardId,
   });
 
   const editingBoard = boardsQuery.data?.find((board) => board.id === editingBoardId) ?? null;
+
+  // Deleting needs no confirmation; the board stays until the server confirms the delete.
+  // If it is the open board, the one that takes its place in the list opens instead.
+  const boardDeletion = useBoardDeletion(userId, async (deletedId, neighbour) => {
+    if (openBoardId !== deletedId.toLowerCase()) return;
+    await navigate({
+      to: '/home',
+      search: neighbour ? { boardId: neighbour.id } : {},
+      // The deleted board's address would only lead to "not found" from history.
+      replace: true,
+    });
+  });
 
   const boardsStatus: WorkspaceBoardsStatus =
     boardsQuery.status === 'pending'
@@ -112,16 +128,21 @@ export function HomePage() {
           email: user?.email ?? '',
           avatarUrl: user?.avatarUrl,
         }}
-        boards={boardsQuery.data ?? []}
+        boards={(boardsQuery.data ?? []).map((board) => ({
+          ...board,
+          deleting: boardDeletion.isDeleting(board.id),
+          deleteError: boardDeletion.errorFor(board.id),
+        }))}
         boardsStatus={boardsStatus}
-        activeBoardId={boardId ?? null}
+        activeBoardId={validBoardId ? openBoardId : (boardId ?? null)}
         activeBoard={activeBoard}
         onCreateBoard={() => setCreating(true)}
         onSelectBoard={(board) => void navigate({ to: '/home', search: { boardId: board.id } })}
         onEditBoard={(board) => setEditingBoardId(board.id)}
+        onDeleteBoard={(board) => void boardDeletion.remove(board.id)}
         onRetryBoards={() => void boardsQuery.refetch()}
         onAddColumn={() => {
-          if (validBoardId) setAddingColumnTo(boardId);
+          if (validBoardId) setAddingColumnTo(openBoardId);
         }}
         onEditColumn={(column) => {
           if (validBoardId) setEditingColumn({ boardId, column });
@@ -148,9 +169,9 @@ export function HomePage() {
       />
       {validBoardId && (
         <AddColumnModal
-          open={addingColumnTo === boardId}
+          open={addingColumnTo === openBoardId}
           userId={userId}
-          boardId={boardId}
+          boardId={openBoardId}
           onClose={() => setAddingColumnTo(null)}
           onCreated={() => setAddingColumnTo(null)}
         />

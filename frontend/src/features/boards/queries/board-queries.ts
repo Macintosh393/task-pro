@@ -9,9 +9,11 @@ export const boardKeys = {
   list: (userId: string) => [...boardKeys.user(userId), 'list'] as const,
   detail: (userId: string, boardId: string) =>
     [...boardKeys.user(userId), 'detail', boardId] as const,
+  /** Mutation key of board deletes, to list the ones in flight. */
+  deletion: (userId: string) => [...boardKeys.user(userId), 'delete'] as const,
 };
 
-function responseStatus(error: unknown): number | undefined {
+export function responseStatus(error: unknown): number | undefined {
   return (error as { response?: { status?: number } } | null)?.response?.status;
 }
 
