@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { boardBackgrounds, boardIcons } from '../../../components/ui';
 
-export const createBoardSchema = z.object({
+/** Title, icon and background of a board; shared by the New board and Edit board forms. */
+export const boardSchema = z.object({
   title: z
     .string()
     .trim()
@@ -11,7 +12,10 @@ export const createBoardSchema = z.object({
   background: z.enum(boardBackgrounds),
 });
 
-export type CreateBoardValues = z.input<typeof createBoardSchema>;
+export type BoardValues = z.input<typeof boardSchema>;
+
+export const createBoardSchema = boardSchema;
+export type CreateBoardValues = BoardValues;
 
 export const createBoardDefaults: CreateBoardValues = {
   title: '',

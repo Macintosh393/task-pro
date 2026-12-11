@@ -4,6 +4,7 @@ import { EntityManager, FindOneOptions, QueryFailedError, Repository } from 'typ
 
 import { DEFAULT_BOARD_BACKGROUND, DEFAULT_BOARD_ICON } from './board-options.js';
 import { CreateBoardDto } from './dto/create-board.dto.js';
+import { UpdateBoardDto } from './dto/update-board.dto.js';
 import { Board } from './entities/board.entity.js';
 
 const FOREIGN_KEY_VIOLATION = '23503';
@@ -62,6 +63,26 @@ export class BoardsService {
     }
 
     return board;
+  }
+
+  async update(userId: string, id: string, dto: UpdateBoardDto): Promise<Board> {
+    // Only the fields the client sent; the others keep their stored values.
+    const changes: Partial<Pick<Board, 'title' | 'icon' | 'background'>> = {};
+    if (dto.title !== undefined) changes.title = dto.title;
+    if (dto.icon !== undefined) changes.icon = dto.icon;
+    if (dto.background !== undefined) changes.background = dto.background;
+
+    if (Object.keys(changes).length > 0) {
+      // A plain UPDATE scoped by owner, not save(): save() would re-insert a board that was
+      // deleted between the read and the write. Another user's board matches no row.
+      const { affected } = await this.boardsRepository.update({ id, userId }, changes);
+
+      if (!affected) {
+        throw new NotFoundException('Board not found');
+      }
+    }
+
+    return this.findOneOwnedOrFail(userId, id);
   }
 
   async remove(userId: string, id: string): Promise<void> {

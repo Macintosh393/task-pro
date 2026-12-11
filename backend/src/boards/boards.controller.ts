@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -13,6 +13,7 @@ import {
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { BoardsService } from './boards.service.js';
 import { CreateBoardDto } from './dto/create-board.dto.js';
+import { UpdateBoardDto } from './dto/update-board.dto.js';
 import { Board } from './entities/board.entity.js';
 
 @ApiBearerAuth()
@@ -41,6 +42,18 @@ export class BoardsController {
   @ApiNotFoundResponse({ description: 'Board does not exist or belongs to another user' })
   findOne(@CurrentUser('sub') userId: string, @Param('id', new ParseUUIDPipe()) id: string): Promise<Board> {
     return this.boardsService.findOneOwnedOrFail(userId, id);
+  }
+
+  @Patch(':id')
+  @ApiOkResponse({ type: Board, description: 'The board with the sent fields updated' })
+  @ApiBadRequestResponse({ description: 'Board id is not a UUID, or invalid title, icon or background' })
+  @ApiNotFoundResponse({ description: 'Board does not exist or belongs to another user' })
+  update(
+    @CurrentUser('sub') userId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateBoardDto,
+  ): Promise<Board> {
+    return this.boardsService.update(userId, id, dto);
   }
 
   @Delete(':id')

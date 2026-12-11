@@ -34,11 +34,14 @@ export function WorkspaceBoardItem({
 
   const actionClass = cn(
     'size-6 min-h-6 text-sidebar-label enabled:hover:text-sidebar focus-visible:outline-focus-ring-sidebar',
+    // Collapsed to zero width (the negative margin cancels the row gap) rather than removed
+    // with display:none, so the buttons stay focusable: the Edit board modal returns focus
+    // to its Edit button when it closes, and focus-within then shows the actions again.
     // A pending or failed delete keeps them shown: the spinner, then Delete to retry.
     !active &&
       !board.deleting &&
       !board.deleteError &&
-      '[@media(hover:hover)]:hidden group-focus-within/row:inline-flex group-hover/row:inline-flex',
+      '[@media(hover:hover)]:-ms-1 [@media(hover:hover)]:w-0 [@media(hover:hover)]:overflow-hidden [@media(hover:hover)]:border-x-0 [@media(hover:hover)]:opacity-0 group-focus-within/row:ms-0 group-focus-within/row:w-6 group-focus-within/row:border-x group-focus-within/row:opacity-100 group-hover/row:ms-0 group-hover/row:w-6 group-hover/row:border-x group-hover/row:opacity-100',
   );
 
   return (

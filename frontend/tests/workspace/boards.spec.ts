@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const user = {
@@ -28,12 +28,17 @@ function makeBoard(id: string, title: string, icon = 'project', background = 'no
   return { id, title, icon, background, createdAt: now, updatedAt: now };
 }
 
-/** Test-only in-memory boards API that follows the feat/boards-backend contract. */
-async function mockBoardsApi(page: Page, initial: Board[] = []) {
+/**
+ * Test-only in-memory boards API that follows the feat/boards-backend contract. Mocked on a
+ * context, every tab of it shares the same boards.
+ */
+async function mockBoardsApi(page: Page | BrowserContext, initial: Board[] = []) {
   const boards = [...initial];
   const state = {
     failList: false,
     created: 0,
+    failUpdate: false,
+    updates: [] as unknown[],
     failDelete: false,
     deleteGate: null as Promise<void> | null,
     /** Per board: holds the 204 back after the board was already deleted on the server. */
@@ -71,7 +76,7 @@ async function mockBoardsApi(page: Page, initial: Board[] = []) {
   await page.route('**/api/boards/*/columns', (route) => route.fulfill({ status: 200, json: [] }));
   await page.route('**/api/boards/*', async (route: Route) => {
     const request = route.request();
-    // UUIDs are case-insensitive on the server; it always answers with lowercase ids.
+    // Like PostgreSQL, the id matches in any letter case.
     const id = new URL(request.url()).pathname.split('/').at(-1)?.toLowerCase();
     const board = boards.find((item) => item.id === id);
     if (board && request.method() === 'DELETE') {
@@ -83,6 +88,18 @@ async function mockBoardsApi(page: Page, initial: Board[] = []) {
       state.deleted.push(board.id);
       await state.deleteResponseGates[board.id];
       return route.fulfill({ status: 204 });
+    }
+    if (board && request.method() === 'PATCH') {
+      if (state.failUpdate) {
+        return route.fulfill({ status: 500, json: { message: 'Internal server error' } });
+      }
+      const body = request.postDataJSON() as Partial<Board>;
+      state.updates.push(body);
+      Object.assign(board, body, {
+        title: body.title === undefined ? board.title : String(body.title).trim(),
+        updatedAt: new Date().toISOString(),
+      });
+      return route.fulfill({ status: 200, json: board });
     }
     return board
       ? route.fulfill({ status: 200, json: board })
@@ -260,6 +277,204 @@ test('logout clears cached boards before the next user signs in', async ({ page 
   await expect(page.getByRole('button', { name: 'Project office', exact: true })).toHaveCount(0);
   releaseList();
   await expect(page.getByText('Your boards will appear here.')).toBeVisible();
+});
+
+for (const { width, asset } of viewports) {
+  test(`edit → reload keeps title, icon and background at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const state = await mockBoardsApi(page, [
+      makeBoard(officeId, 'Project office', 'star', 'bg-02'),
+      makeBoard(plainId, 'Plain board'),
+    ]);
+    await page.goto('/home?boardId=' + officeId);
+    await expect(page.getByRole('heading', { level: 1, name: 'Project office' })).toBeVisible();
+
+    const nav = await navigation(page);
+    await nav.getByRole('button', { name: 'Edit Project office' }).click();
+    const modal = page.getByRole('dialog', { name: 'Edit board' });
+    await expect(modal).toBeVisible();
+    // On mobile/tablet the drawer gives way to the modal; Edit does not select the board.
+    await expect(page.getByRole('dialog', { name: 'Workspace navigation' })).toBeHidden();
+    const title = modal.getByRole('textbox', { name: 'Title' });
+    await expect(title).toBeFocused();
+    await expect(title).toHaveValue('Project office');
+    await expect(modal.getByRole('radio', { name: 'Star' })).toBeChecked();
+    await expect(modal.getByRole('radio', { name: 'Background 2' })).toBeChecked();
+
+    await title.fill('   ');
+    await modal.getByRole('button', { name: 'Edit' }).click();
+    await expect(modal.getByText('Title is required')).toBeVisible();
+    expect(state.updates).toEqual([]);
+
+    await title.fill('  Launch plan ');
+    await modal.getByRole('radio', { name: 'Hexagon' }).check();
+    await modal.getByRole('radio', { name: 'Background 9' }).check();
+    await modal.getByRole('button', { name: 'Edit' }).click();
+
+    await expect(modal).toBeHidden();
+    expect(state.updates).toEqual([{ title: 'Launch plan', icon: 'hexagon', background: 'bg-09' }]);
+    await expect(page).toHaveURL(new RegExp(`boardId=${officeId}`));
+    await expect(page.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible();
+    const board = page.locator('section.workspace-board');
+    await expect(board).toHaveCSS('background-image', new RegExp(`bg-09-${asset}`));
+
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible();
+    await expect(board).toHaveCSS('background-image', new RegExp(`bg-09-${asset}`));
+    const reloadedNav = await navigation(page);
+    await expect(reloadedNav.locator('li > button[title]')).toHaveText([
+      'Launch plan',
+      'Plain board',
+    ]);
+    await expect(
+      reloadedNav.getByRole('button', { name: 'Launch plan', exact: true }),
+    ).toHaveAttribute('aria-current', 'true');
+  });
+}
+
+test('editing another board keeps the open board and updates only the sidebar row', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockBoardsApi(page, [
+    makeBoard(officeId, 'Project office', 'star', 'bg-02'),
+    makeBoard(plainId, 'Plain board'),
+  ]);
+  await page.goto('/home?boardId=' + officeId);
+  const nav = await navigation(page);
+  await nav.getByRole('button', { name: 'Plain board', exact: true }).hover();
+  await nav.getByRole('button', { name: 'Edit Plain board' }).click();
+  const modal = page.getByRole('dialog', { name: 'Edit board' });
+  await expect(modal.getByRole('textbox', { name: 'Title' })).toHaveValue('Plain board');
+  await modal.getByRole('textbox', { name: 'Title' }).fill('Renamed board');
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal).toBeHidden();
+  await expect(nav.getByRole('button', { name: 'Renamed board', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`boardId=${officeId}`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Project office' })).toBeVisible();
+  // Focus returns to the Edit button the modal was opened from.
+  await expect(nav.getByRole('button', { name: 'Edit Renamed board' })).toBeFocused();
+});
+
+test('a failed edit keeps the modal open with the entered values', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockBoardsApi(page, [makeBoard(officeId, 'Project office', 'star', 'bg-02')]);
+  state.failUpdate = true;
+  await page.goto('/home?boardId=' + officeId);
+  const nav = await navigation(page);
+  await nav.getByRole('button', { name: 'Edit Project office' }).click();
+  const modal = page.getByRole('dialog', { name: 'Edit board' });
+  await modal.getByRole('textbox', { name: 'Title' }).fill('Launch plan');
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal.getByRole('alert')).toHaveText('Internal server error');
+  await expect(modal.getByRole('textbox', { name: 'Title' })).toHaveValue('Launch plan');
+  await expect(page.getByRole('heading', { level: 1, name: 'Project office' })).toBeVisible();
+
+  state.failUpdate = false;
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible();
+});
+
+test('a board read answered before an edit does not bring back the old values', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockBoardsApi(page, [makeBoard(officeId, 'Before edit')]);
+  // Registered later, so it takes precedence: the first read of the board is answered with
+  // the values before the edit, but delivered only after the edit is saved.
+  let releaseRead = () => {};
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let held = false;
+  await page.route('**/api/boards/' + officeId, async (route) => {
+    if (held || route.request().method() !== 'GET') return route.fallback();
+    held = true;
+    const stale = makeBoard(officeId, 'Before edit');
+    await readGate;
+    await route.fulfill({ status: 200, json: stale });
+  });
+  await page.goto('/home?boardId=' + officeId);
+  const nav = await navigation(page);
+  await nav.getByRole('button', { name: 'Edit Before edit' }).click();
+  const modal = page.getByRole('dialog', { name: 'Edit board' });
+  await modal.getByRole('textbox', { name: 'Title' }).fill('After edit');
+  await modal.getByRole('radio', { name: 'Background 1', exact: true }).check();
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.getByRole('heading', { level: 1, name: 'After edit' })).toBeVisible();
+
+  const staleDelivered = page.waitForResponse((response) =>
+    response.url().endsWith('/api/boards/' + officeId),
+  );
+  releaseRead();
+  await staleDelivered;
+  await page.waitForTimeout(500);
+  await expect(nav.getByRole('button', { name: 'After edit', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'After edit' })).toBeVisible();
+  await expect(page.locator('section.workspace-board')).toHaveCSS(
+    'background-image',
+    /bg-01-desktop/,
+  );
+});
+
+test('a board opened by an upper-case id shows its edit right away', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockBoardsApi(page, [makeBoard(officeId, 'Project office', 'star', 'bg-02')]);
+  await page.goto('/home?boardId=' + officeId.toUpperCase());
+  await expect(page.getByRole('heading', { level: 1, name: 'Project office' })).toBeVisible();
+  const nav = await navigation(page);
+  await expect(nav.getByRole('button', { name: 'Project office', exact: true })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  await nav.getByRole('button', { name: 'Edit Project office' }).click();
+  const modal = page.getByRole('dialog', { name: 'Edit board' });
+  await modal.getByRole('textbox', { name: 'Title' }).fill('Launch plan');
+  await modal.getByRole('radio', { name: 'Background 9' }).check();
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal).toBeHidden();
+  await expect(nav.getByRole('button', { name: 'Launch plan', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible();
+  await expect(page.locator('section.workspace-board')).toHaveCSS(
+    'background-image',
+    /bg-09-desktop/,
+  );
+});
+
+test('changing only the background in a second tab keeps the title saved in the first', async ({
+  context,
+}) => {
+  const state = await mockBoardsApi(context, [
+    makeBoard(officeId, 'Project office', 'star', 'bg-02'),
+  ]);
+  const tabs = [await context.newPage(), await context.newPage()];
+  for (const tab of tabs) {
+    await tab.setViewportSize({ width: 1440, height: 900 });
+    await tab.goto('/home?boardId=' + officeId);
+    await tab.getByRole('button', { name: 'Edit Project office' }).click();
+    await expect(tab.getByRole('dialog', { name: 'Edit board' })).toBeVisible();
+  }
+  const [first, second] = tabs.map((tab) => tab.getByRole('dialog', { name: 'Edit board' }));
+
+  await first.getByRole('textbox', { name: 'Title' }).fill('Renamed in A');
+  await first.getByRole('button', { name: 'Edit' }).click();
+  await expect(first).toBeHidden();
+
+  await tabs[1].bringToFront();
+  await second.getByRole('radio', { name: 'Background 4' }).check();
+  await second.getByRole('button', { name: 'Edit' }).click();
+  await expect(second).toBeHidden();
+  expect(state.updates).toEqual([{ title: 'Renamed in A' }, { background: 'bg-04' }]);
+  await expect(tabs[1].getByRole('heading', { level: 1, name: 'Renamed in A' })).toBeVisible();
+
+  await tabs[1].reload();
+  await expect(tabs[1].getByRole('heading', { level: 1, name: 'Renamed in A' })).toBeVisible();
+  await expect(tabs[1].locator('section.workspace-board')).toHaveCSS(
+    'background-image',
+    /bg-04-desktop/,
+  );
 });
 
 const thirdId = 'cccc7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f';
@@ -506,7 +721,8 @@ test('Back does not show a deleted board first opened by its uppercase id', asyn
   await expect(nav.getByRole('button', { name: 'Project office', exact: true })).toHaveCount(0);
 
   await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`boardId=${officeId.toUpperCase()}$`));
+  // The route lower-cases the id, so the address may come back in either case.
+  await expect(page).toHaveURL(new RegExp(`boardId=${officeId}$`, 'i'));
   await expect(page.getByRole('heading', { level: 1, name: 'Board not found' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: 'Project office' })).toHaveCount(0);
 });
@@ -530,7 +746,7 @@ test('a board already deleted elsewhere leaves the list and the workspace on 404
 });
 
 for (const theme of ['dark', 'light', 'violet']) {
-  test(`board and create modal accessibility in ${theme}`, async ({ page }) => {
+  test(`board, create and edit modal accessibility in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await mockBoardsApi(page, [makeBoard(officeId, 'Project office', 'star', 'bg-07')]);
     await page.goto('/home?boardId=' + officeId);
@@ -541,6 +757,10 @@ for (const theme of ['dark', 'light', 'violet']) {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.getByRole('button', { name: 'Create a new board' }).click();
     await expect(page.getByRole('dialog', { name: 'New board' })).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Edit Project office' }).click();
+    await expect(page.getByRole('dialog', { name: 'Edit board' })).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 

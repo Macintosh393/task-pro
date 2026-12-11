@@ -45,6 +45,8 @@ async function mockColumnsApi(page: Page, titles: string[] = []) {
     failList: false,
     createError: null as null | { status: number; json: unknown },
     abortCreate: false,
+    updateError: null as null | { status: number; json: unknown },
+    abortUpdate: false,
   };
   await page.route('**/api/users/me', (route) => route.fulfill({ status: 200, json: user }));
   await page.route('**/api/auth/refresh', (route) => route.fulfill({ status: 401, json: {} }));
@@ -76,6 +78,17 @@ async function mockColumnsApi(page: Page, titles: string[] = []) {
       status: 200,
       json: [...columns].sort((a, b) => a.position - b.position),
     });
+  });
+  await page.route('**/api/boards/*/columns/*', async (route: Route) => {
+    const request = route.request();
+    if (request.method() !== 'PATCH') return route.fallback();
+    if (state.abortUpdate) return route.abort('connectionrefused');
+    if (state.updateError) return route.fulfill(state.updateError);
+    const id = new URL(request.url()).pathname.split('/').pop();
+    const column = columns.find((item) => item.id === id);
+    if (!column) return route.fulfill({ status: 404, json: { message: 'Column not found' } });
+    column.title = (request.postDataJSON() as { title: string }).title.trim();
+    return route.fulfill({ status: 200, json: column });
   });
   return state;
 }
@@ -167,6 +180,277 @@ test('column API errors keep the form and its value', async ({ page }) => {
   await modal.getByRole('button', { name: 'Add' }).click();
   await expect(modal).toBeHidden();
   await expect.poll(() => columnTitles(page)).toEqual(['To Do', 'Review']);
+});
+
+test('Edit renames a column in place and the new title survives a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockColumnsApi(page, ['To Do', 'In progress', 'Done']);
+  await openBoard(page);
+
+  const edit = page.getByRole('button', { name: 'Edit column In progress' });
+  await edit.click();
+  const modal = page.getByRole('dialog', { name: 'Edit column' });
+  await expect(modal).toBeVisible();
+  expect((await modal.boundingBox())?.width).toBe(350);
+  const title = modal.getByRole('textbox', { name: 'Title' });
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue('In progress');
+  await expect(modal.getByRole('button', { name: 'Edit' })).toBeVisible();
+
+  await title.fill('   ');
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal.getByText('Title is required')).toBeVisible();
+
+  await title.fill('  Doing ');
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit column Doing' })).toBeFocused();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do', 'Doing', 'Done']);
+
+  await page.reload();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do', 'Doing', 'Done']);
+
+  // Opening another column starts from that column's own title, not the last input.
+  await page.getByRole('button', { name: 'Edit column Done' }).click();
+  await expect(modal.getByRole('textbox', { name: 'Title' })).toHaveValue('Done');
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  expect(await columnTitles(page)).toEqual(['To Do', 'Doing', 'Done']);
+});
+
+test('rename API errors keep the input and the old title on the board', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockColumnsApi(page, ['To Do', 'Done']);
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Edit column To Do' }).click();
+  const modal = page.getByRole('dialog', { name: 'Edit column' });
+  const title = modal.getByRole('textbox', { name: 'Title' });
+
+  state.updateError = {
+    status: 404,
+    json: { message: 'Column not found', error: 'Not Found', statusCode: 404 },
+  };
+  await title.fill('Backlog');
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal.getByRole('alert')).toHaveText('Column not found');
+  await expect(title).toHaveValue('Backlog');
+
+  state.updateError = null;
+  state.abortUpdate = true;
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal.getByRole('alert')).toHaveText(
+    'Could not rename the column. Please try again.',
+  );
+  await expect(title).toHaveValue('Backlog');
+  expect(await columnTitles(page)).toEqual(['To Do', 'Done']);
+
+  state.abortUpdate = false;
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal).toBeHidden();
+  await expect.poll(() => columnTitles(page)).toEqual(['Backlog', 'Done']);
+});
+
+const secondBoardId = '1b2c3d4e-0000-4000-8000-000000000002';
+const secondBoard = { ...board, id: secondBoardId, title: 'Second board' };
+
+/**
+ * Test-only API with two boards, one column each. `hold('GET <boardId>')` (or POST/PATCH)
+ * keeps the next matching response from reaching the browser until the returned release runs;
+ * the server-side change itself happens right away, as with a slow network.
+ */
+async function mockTwoBoardsApi(page: Page) {
+  const columns: Column[] = [
+    { id: columnId(1), boardId, title: 'A column', position: 0, createdAt: now, updatedAt: now },
+    {
+      id: columnId(2),
+      boardId: secondBoardId,
+      title: 'B column',
+      position: 0,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+  const holds = new Map<string, Promise<void>>();
+  const delivery = async (key: string) => {
+    const gate = holds.get(key);
+    holds.delete(key);
+    await gate;
+  };
+  const boardOf = (url: string) => new URL(url).pathname.split('/')[3];
+  const listOf = (id: string) =>
+    columns.filter((column) => column.boardId === id).sort((a, b) => a.position - b.position);
+
+  await page.route('**/api/users/me', (route) => route.fulfill({ status: 200, json: user }));
+  await page.route('**/api/auth/refresh', (route) => route.fulfill({ status: 401, json: {} }));
+  await page.route('**/api/boards', (route) =>
+    route.fulfill({ status: 200, json: [board, secondBoard] }),
+  );
+  await page.route('**/api/boards/*', (route) =>
+    route.fulfill({
+      status: 200,
+      json: boardOf(route.request().url()) === secondBoardId ? secondBoard : board,
+    }),
+  );
+  await page.route('**/api/boards/*/columns', async (route: Route) => {
+    const request = route.request();
+    const id = boardOf(request.url());
+    if (request.method() === 'POST') {
+      const column = {
+        id: columnId(columns.length + 1),
+        boardId: id,
+        title: (request.postDataJSON() as { title: string }).title.trim(),
+        position: listOf(id).length,
+        createdAt: now,
+        updatedAt: now,
+      };
+      columns.push(column);
+      await delivery(`POST ${id}`);
+      return route.fulfill({ status: 201, json: column });
+    }
+    const json = listOf(id);
+    await delivery(`GET ${id}`);
+    return route.fulfill({ status: 200, json });
+  });
+  await page.route('**/api/boards/*/columns/*', async (route: Route) => {
+    const request = route.request();
+    if (request.method() !== 'PATCH') return route.fallback();
+    const id = new URL(request.url()).pathname.split('/').pop();
+    const column = columns.find((item) => item.id === id)!;
+    column.title = (request.postDataJSON() as { title: string }).title.trim();
+    await delivery(`PATCH ${column.boardId}`);
+    return route.fulfill({ status: 200, json: column });
+  });
+
+  return {
+    hold(key: string) {
+      let release!: () => void;
+      holds.set(key, new Promise<void>((resolve) => (release = resolve)));
+      return () => release();
+    },
+  };
+}
+
+async function selectBoard(page: Page, title: string, columns: string[]) {
+  await page
+    .getByRole('complementary', { name: 'Workspace navigation' })
+    .getByRole('button', { name: title, exact: true })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  await expect.poll(() => columnTitles(page)).toEqual(columns);
+}
+
+test('Edit and Add close once the server saves, without waiting for the list refetch', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const api = await mockTwoBoardsApi(page);
+  await openBoard(page);
+  await expect.poll(() => columnTitles(page)).toEqual(['A column']);
+
+  let releaseList = api.hold(`GET ${boardId}`);
+  const refetched = page.waitForRequest(
+    (request) => request.method() === 'GET' && request.url().endsWith(`${boardId}/columns`),
+  );
+  await page.getByRole('button', { name: 'Edit column A column' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit column' });
+  await edit.getByRole('textbox', { name: 'Title' }).fill('Renamed');
+  await edit.getByRole('button', { name: 'Edit' }).click();
+  await refetched;
+  // The refetch is still held: the saved title is already on the board and the modal is gone.
+  await expect(edit).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit column Renamed' })).toBeFocused();
+  expect(await columnTitles(page)).toEqual(['Renamed']);
+  releaseList();
+
+  releaseList = api.hold(`GET ${boardId}`);
+  const refetchedAfterAdd = page.waitForRequest(
+    (request) => request.method() === 'GET' && request.url().endsWith(`${boardId}/columns`),
+  );
+  await page.getByRole('button', { name: 'Add another column' }).click();
+  const add = page.getByRole('dialog', { name: 'Add column' });
+  await add.getByRole('textbox', { name: 'Title' }).fill('Added');
+  await add.getByRole('button', { name: 'Add' }).click();
+  await refetchedAfterAdd;
+  await expect(add).toBeHidden();
+  expect(await columnTitles(page)).toEqual(['Renamed', 'Added']);
+  releaseList();
+  await expect.poll(() => columnTitles(page)).toEqual(['Renamed', 'Added']);
+});
+
+test('a column created before switching boards lands only on its own board', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const api = await mockTwoBoardsApi(page);
+  await openBoard(page);
+  // Both column lists are cached before the race starts.
+  await selectBoard(page, 'Second board', ['B column']);
+  await selectBoard(page, 'Project office', ['A column']);
+
+  const releaseCreate = api.hold(`POST ${boardId}`);
+  await page.getByRole('button', { name: 'Add another column' }).click();
+  const modal = page.getByRole('dialog', { name: 'Add column' });
+  await modal.getByRole('textbox', { name: 'Title' }).fill('Created on A');
+  const created = page.waitForResponse((response) => response.request().method() === 'POST');
+  await modal.getByRole('button', { name: 'Add' }).click();
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await selectBoard(page, 'Second board', ['B column']);
+
+  // Both lists are fresh in the cache (staleTime 5 min), so selecting B made no request of
+  // its own; any GET of B from here on comes from the response for A.
+  let secondBoardRefetched = false;
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && request.url().endsWith(`${secondBoardId}/columns`)) {
+      secondBoardRefetched = true;
+    }
+  });
+  const releaseSecondList = api.hold(`GET ${secondBoardId}`);
+  releaseCreate();
+  await (await created).finished();
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  expect(await columnTitles(page)).toEqual(['B column']);
+  expect(secondBoardRefetched).toBe(false);
+  releaseSecondList();
+
+  // Back on A the cached list already has the new column, before its own refetch returns.
+  const releaseFirstList = api.hold(`GET ${boardId}`);
+  await selectBoard(page, 'Project office', ['A column', 'Created on A']);
+  releaseFirstList();
+  await page.reload();
+  await expect.poll(() => columnTitles(page)).toEqual(['A column', 'Created on A']);
+});
+
+test('Back and Forward do not reopen a column modal left open on the board', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockTwoBoardsApi(page);
+  await openBoard(page);
+  await selectBoard(page, 'Second board', ['B column']);
+  await selectBoard(page, 'Project office', ['A column']);
+  const edit = page.getByRole('dialog', { name: 'Edit column' });
+  const add = page.getByRole('dialog', { name: 'Add column' });
+  const heading = (name: string) => page.getByRole('heading', { level: 1, name });
+
+  await page.getByRole('button', { name: 'Edit column A column' }).click();
+  await expect(edit).toBeVisible();
+  await page.goBack();
+  await expect(heading('Second board')).toBeVisible();
+  await expect(edit).toBeHidden();
+  await page.goForward();
+  await expect(heading('Project office')).toBeVisible();
+  // A modal dialog would make the board inert, so this click also proves Edit stayed closed.
+  await page.getByRole('button', { name: 'Add another column' }).click({ timeout: 5_000 });
+  await expect(add).toBeVisible();
+  await expect(edit).toBeHidden();
+
+  await page.goBack();
+  await expect(heading('Second board')).toBeVisible();
+  await expect(add).toBeHidden();
+  await page.goForward();
+  await expect(heading('Project office')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit column A column' }).click({ timeout: 5_000 });
+  await expect(edit).toBeVisible();
+  await expect(add).toBeHidden();
 });
 
 test('a failed column load recovers with Try again', async ({ page }) => {
@@ -292,7 +576,7 @@ const addColumnColors = {
 };
 
 for (const theme of ['dark', 'light', 'violet'] as const) {
-  test(`columns and Add column modal accessibility in ${theme}`, async ({ page }) => {
+  test(`columns, Add column and Edit column modals accessibility in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await mockColumnsApi(page, ['To Do', 'In progress', 'Done']);
     await openBoard(page);
@@ -306,6 +590,10 @@ for (const theme of ['dark', 'light', 'violet'] as const) {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.getByRole('button', { name: 'Add another column' }).click();
     await expect(page.getByRole('dialog', { name: 'Add column' })).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Edit column Done' }).click();
+    await expect(page.getByRole('dialog', { name: 'Edit column' })).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   });
 }
