@@ -20,3 +20,7 @@ export const updateBoard = async (boardId: string, input: UpdateBoardInput): Pro
   const response = await apiClient.patch<Board>(`/boards/${encodeURIComponent(boardId)}`, input);
   return response.data;
 };
+
+export const deleteBoard = async (boardId: string): Promise<void> => {
+  await apiClient.delete(`/boards/${encodeURIComponent(boardId)}`);
+};
