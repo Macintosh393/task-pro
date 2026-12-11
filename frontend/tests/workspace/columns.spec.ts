@@ -56,10 +56,8 @@ async function mockColumnsApi(page: Page, titles: string[] = []) {
     deleted: [] as string[],
     /** Deletes a column on the "server" only, as another tab or client would. */
     removeElsewhere: (id: string) => {
-      columns.splice(
-        columns.findIndex((item) => item.id === id),
-        1,
-      );
+      const index = columns.findIndex((item) => item.id === id);
+      if (index !== -1) columns.splice(index, 1);
     },
   };
   await page.route('**/api/users/me', (route) => route.fulfill({ status: 200, json: user }));

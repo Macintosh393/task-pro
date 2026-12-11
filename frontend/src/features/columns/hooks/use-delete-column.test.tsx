@@ -172,6 +172,17 @@ it('drops a column that is already gone on the server (404) instead of showing a
   expect(result.current.isDeleting(doing.id)).toBe(false);
   // The board may be gone as well; its detail (and the columns under it) is fetched again.
   expect(invalidate).toHaveBeenCalledWith({ queryKey: boardKeys.detail('u1', boardA) });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: boardKeys.list('u1') });
+});
+
+it('keeps a 404 that is not the API answer for a missing column as an error', async () => {
+  vi.mocked(api.deleteColumn).mockRejectedValue({
+    response: { status: 404, data: { message: 'Cannot DELETE /api/wrong' } },
+  });
+  const { result, queryClient } = renderHook();
+  await act(() => result.current.remove(doing.id));
+  expect(listA(queryClient)).toEqual([todo, doing, done]);
+  expect(result.current.errorFor(doing.id)).toBe('Cannot DELETE /api/wrong');
 });
 
 it('does not let a list response that was in flight bring a deleted column back', async () => {

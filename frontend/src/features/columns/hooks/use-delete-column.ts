@@ -8,8 +8,15 @@ import type { Column } from '../types';
 
 export const deleteColumnErrorFallback = 'Could not delete the column. Please try again.';
 
-const isNotFound = (error: unknown) =>
-  (error as { response?: { status?: number } } | null)?.response?.status === 404;
+/** The API's own 404 for a missing column or board; a 404 from elsewhere stays an error. */
+const isGone = (error: unknown) => {
+  const response = (error as { response?: { status?: number; data?: { message?: unknown } } })
+    ?.response;
+  const message = response?.data?.message;
+  return (
+    response?.status === 404 && (message === 'Column not found' || message === 'Board not found')
+  );
+};
 
 export function useDeleteColumn(userId: string, boardId: string) {
   const queryClient = useQueryClient();
@@ -22,7 +29,7 @@ export function useDeleteColumn(userId: string, boardId: string) {
         await deleteColumn(boardId, columnId);
         return { alreadyGone: false };
       } catch (error) {
-        if (isNotFound(error)) return { alreadyGone: true };
+        if (isGone(error)) return { alreadyGone: true };
         throw error;
       }
     },
@@ -35,10 +42,16 @@ export function useDeleteColumn(userId: string, boardId: string) {
       queryClient.setQueryData<Column[]>(list, (columns) =>
         columns?.filter((column) => column.id !== columnId),
       );
-      // After a 404 the board itself may be gone too; refetch it so that shows as not found.
-      await queryClient.invalidateQueries({
-        queryKey: alreadyGone ? boardKeys.detail(userId, boardId) : list,
-      });
+      // After a 404 the board itself may be gone too; refetch it and the board list, so a
+      // deleted board shows as not found and leaves the sidebar.
+      if (alreadyGone) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: boardKeys.detail(userId, boardId) }),
+          queryClient.invalidateQueries({ queryKey: boardKeys.list(userId) }),
+        ]);
+      } else {
+        await queryClient.invalidateQueries({ queryKey: list });
+      }
     },
   });
 }
@@ -58,7 +71,8 @@ export function useColumnDeletion(userId: string, boardId: string) {
     byColumn: {},
   });
   // Errors belong to the visit of the board they happened on: opening another board, or the
-  // same one again later, starts clean.
+  // same one again later, starts clean. Only a delete still in flight (its column shown as
+  // deleting) reports a failure on the visit where it settles.
   if (errors.boardId !== boardId) setErrors({ boardId, byColumn: {} });
   const byColumn = errors.boardId === boardId ? errors.byColumn : {};
   // The board on screen now; a delete that fails after the user moved on reports nothing.
