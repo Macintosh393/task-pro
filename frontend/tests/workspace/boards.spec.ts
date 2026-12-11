@@ -419,6 +419,40 @@ test('keyboard delete keeps focus on the board that took the row', async ({ page
   await expect(page).toHaveURL(new RegExp(`boardId=${officeId}$`));
 });
 
+test('a failed keyboard delete gives focus back to Delete, so Enter retries', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockBoardsApi(page, threeBoards());
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let failNext = true;
+  await page.route('**/api/boards/' + officeId, async (route) => {
+    if (route.request().method() !== 'DELETE' || !failNext) return route.fallback();
+    failNext = false;
+    await gate;
+    return route.abort('failed');
+  });
+  await page.goto('/home?boardId=' + officeId);
+  const nav = await navigation(page);
+  await nav.getByRole('button', { name: 'Project office', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  const remove = nav.getByRole('button', { name: 'Delete Project office' });
+  await expect(remove).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(remove).toBeDisabled();
+  release();
+  await expect(nav.getByRole('alert')).toHaveText('Could not delete the board. Please try again.');
+  await expect(remove).toBeEnabled();
+  await expect(remove).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`boardId=${plainId}$`));
+  expect(state.deleted).toEqual([officeId]);
+});
+
 for (const theme of ['dark', 'light', 'violet']) {
   test(`board and create modal accessibility in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });

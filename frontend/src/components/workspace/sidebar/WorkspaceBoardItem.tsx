@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Icon, IconButton } from '../../ui';
 import { cn } from '../../ui/cn';
 import type { WorkspaceBoard } from '../workspace-types';
@@ -17,6 +18,18 @@ export function WorkspaceBoardItem({
   onEdit,
   onDelete,
 }: WorkspaceBoardItemProps) {
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const wasDeleting = useRef(false);
+  // A pending Delete is disabled, so the browser drops its focus to the page. If the delete
+  // fails, the row stays: give focus back so the keyboard user can retry with Enter.
+  useLayoutEffect(() => {
+    const finished = wasDeleting.current && !board.deleting;
+    wasDeleting.current = Boolean(board.deleting);
+    if (finished && (!document.activeElement || document.activeElement === document.body)) {
+      deleteRef.current?.focus();
+    }
+  }, [board.deleting]);
+
   const actionClass = cn(
     'size-6 min-h-6 text-sidebar-label enabled:hover:text-sidebar focus-visible:outline-focus-ring-sidebar',
     // A pending or failed delete keeps them shown: the spinner, then Delete to retry.
@@ -60,6 +73,7 @@ export function WorkspaceBoardItem({
         onClick={() => onEdit(board)}
       />
       <IconButton
+        ref={deleteRef}
         variant="ghost"
         icon="trash"
         iconSize={16}

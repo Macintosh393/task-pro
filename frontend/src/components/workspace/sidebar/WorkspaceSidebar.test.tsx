@@ -201,6 +201,21 @@ describe('WorkspaceSidebar', () => {
     expect(focused()).toBe(button('Create a new board'));
   });
 
+  it('gives focus back to Delete when a delete fails, unless focus moved on', () => {
+    const failed = { ...boards[1], deleteError: 'Internal server error' };
+    render(createProps({ boards }));
+    // Browsers move focus from the disabled, pending Delete to the page.
+    render(createProps({ boards: [boards[0], { ...boards[1], deleting: true }] }));
+    expect(document.activeElement).toBe(document.body);
+    render(createProps({ boards: [boards[0], failed] }));
+    expect(document.activeElement).toBe(button('Delete Neon Light Project'));
+
+    render(createProps({ boards: [boards[0], { ...failed, deleting: true }] }));
+    button('Need help?').focus();
+    render(createProps({ boards: [boards[0], failed] }));
+    expect(document.activeElement).toBe(button('Need help?'));
+  });
+
   it('leaves focus alone when it is elsewhere or the list changes in another way', () => {
     render(createProps({ boards }));
     button('Need help?').focus();
