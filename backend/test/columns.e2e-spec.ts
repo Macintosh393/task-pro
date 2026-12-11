@@ -42,6 +42,8 @@ const roundTrip = () => new Promise<void>((resolve) => setImmediate(resolve));
  * - A board lookup with `lock` inside `transaction()` holds a per-board lock until the
  *   transaction ends, and the INSERT reads max(position) one round trip before writing,
  *   so concurrent creates collide on UQ_columns_board_position unless they take the lock.
+ * - `update(BoardColumn).set().where({...}).returning('*')` changes the matching rows,
+ *   bumps `updatedAt` like @UpdateDateColumn does and returns them in `raw`.
  * - `delete(BoardColumn, where)` removes the matching rows and reports `affected`.
  */
 function createFakeDataSource() {
@@ -99,12 +101,34 @@ function createFakeDataSource() {
     return { raw: [{ ...stored }] };
   });
 
-  /** Covers the two builder chains ColumnsService.create() uses: the max subquery and the INSERT. */
+  const update = vi.fn(async (where: Where, changes: Partial<BoardColumn>) => {
+    await roundTrip();
+    const updated = columns.filter((row) => matches(row, where));
+    updated.forEach((row) => Object.assign(row, changes, { updatedAt: new Date(clock.now) }));
+
+    return { raw: updated.map((row) => ({ ...row })), affected: updated.length };
+  });
+
+  /** Covers the builder chains ColumnsService uses: the max subquery, the INSERT and the UPDATE. */
   const createQueryBuilder = () => {
     let values: InsertValues | undefined;
+    let changes: Partial<BoardColumn> | undefined;
+    let where: Where | undefined;
     const builder = {
       select: () => builder,
-      where: () => builder,
+      where: (condition: string | Where) => {
+        if (typeof condition !== 'string') {
+          where = condition;
+        }
+
+        return builder;
+      },
+      update: () => builder,
+      set: (data: Partial<BoardColumn>) => {
+        changes = data;
+
+        return builder;
+      },
       getQuery: () => 'SELECT COALESCE(MAX(position) + 1, 0) ...',
       insert: () => builder,
       into: () => builder,
@@ -115,7 +139,7 @@ function createFakeDataSource() {
       },
       setParameter: () => builder,
       returning: () => builder,
-      execute: () => insert(values!),
+      execute: () => (changes ? update(where!, changes) : insert(values!)),
     };
 
     return builder;
@@ -145,6 +169,8 @@ function createFakeDataSource() {
 
       return result.map((row) => Object.assign(new BoardColumn(), row));
     }),
+    createQueryBuilder,
+    create: (_entity: unknown, data: Partial<BoardColumn>) => Object.assign(new BoardColumn(), data),
     delete: vi.fn(async (_entity: unknown, where: Where) => {
       await roundTrip();
       const doomed = columns.filter((row) => matches(row, where));
@@ -198,6 +224,7 @@ function createFakeDataSource() {
     boardsRepository,
     findBoard,
     insert,
+    update,
     seedBoard(userId: string, title = 'Board'): string {
       const id = randomUUID();
       boards.push(Object.assign(new Board(), { id, userId, title }));
@@ -223,6 +250,11 @@ describe('ColumnsController (e2e)', () => {
       .set(bearer(sub))
       .send(body as object);
   const listColumns = (sub: string, boardId: string) => request(app.getHttpServer()).get(url(boardId)).set(bearer(sub));
+  const renameColumn = (sub: string, boardId: string, columnId: string, body: unknown = { title: 'Renamed' }) =>
+    request(app.getHttpServer())
+      .patch(`${url(boardId)}/${columnId}`)
+      .set(bearer(sub))
+      .send(body as object);
   const deleteColumn = (sub: string, boardId: string, columnId: string) =>
     request(app.getHttpServer())
       .delete(`${url(boardId)}/${columnId}`)
@@ -264,6 +296,7 @@ describe('ColumnsController (e2e)', () => {
     const routes = [
       ['POST', (r: request.Agent, boardId: string) => r.post(url(boardId)).send({ title: 'Column' })],
       ['GET', (r: request.Agent, boardId: string) => r.get(url(boardId))],
+      ['PATCH', (r: request.Agent, boardId: string) => r.patch(`${url(boardId)}/${randomUUID()}`).send({ title: 'X' })],
       ['DELETE', (r: request.Agent, boardId: string) => r.delete(`${url(boardId)}/${randomUUID()}`)],
     ] as const;
 
@@ -275,6 +308,7 @@ describe('ColumnsController (e2e)', () => {
       expect(db.transaction).not.toHaveBeenCalled();
       expect(db.findBoard).not.toHaveBeenCalled();
       expect(db.manager.find).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
       expect(db.manager.delete).not.toHaveBeenCalled();
       expect(db.columns).toHaveLength(0);
     });
@@ -602,6 +636,170 @@ describe('ColumnsController (e2e)', () => {
 
       expect(titles((await listColumns(userA, boardOfA).expect(200)).body)).toEqual(['A1', 'A2']);
       expect(titles((await listColumns(userB, boardOfB).expect(200)).body)).toEqual(['B1']);
+    });
+  });
+
+  describe('rename', () => {
+    const seedColumns = async (sub: string, boardId: string, ...names: string[]) => {
+      const created: { id: string; title: string; position: number; createdAt: string }[] = [];
+      for (const title of names) {
+        created.push((await createColumn(sub, boardId, { title }).expect(201)).body);
+      }
+
+      return created;
+    };
+
+    it('renames a column and returns it with the same id, board and position', async () => {
+      const boardId = db.seedBoard(userA);
+      const [todo] = await seedColumns(userA, boardId, 'To Do');
+      db.clock.now = new Date('2026-01-02T00:00:00.000Z');
+
+      const response = await renameColumn(userA, boardId, todo.id, { title: 'Done' }).expect(200);
+
+      expect(response.body).toEqual({
+        id: todo.id,
+        boardId,
+        title: 'Done',
+        position: todo.position,
+        createdAt: todo.createdAt,
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      });
+      expect(response.body).not.toHaveProperty('board');
+    });
+
+    it('keeps the new title on the next read, in the same place among the other columns', async () => {
+      const boardId = db.seedBoard(userA);
+      const [, inProgress] = await seedColumns(userA, boardId, 'To Do', 'In progress', 'Done');
+
+      await renameColumn(userA, boardId, inProgress.id, { title: 'Doing' }).expect(200);
+
+      const response = await listColumns(userA, boardId).expect(200);
+      expect(titles(response.body)).toEqual(['To Do', 'Doing', 'Done']);
+      expect(positions(response.body)).toEqual([0, 1, 2]);
+    });
+
+    it('trims the title and stores it in Unicode NFC', async () => {
+      const boardId = db.seedBoard(userA);
+      const [column] = await seedColumns(userA, boardId, 'To Do');
+
+      const response = await renameColumn(userA, boardId, column.id, { title: '  Cafe\u0301  ' }).expect(200);
+
+      expect(response.body.title).toBe('Caf\u00e9');
+    });
+
+    it('accepts the unchanged title', async () => {
+      const boardId = db.seedBoard(userA);
+      const [column] = await seedColumns(userA, boardId, 'To Do');
+
+      await renameColumn(userA, boardId, column.id, { title: 'To Do' }).expect(200);
+    });
+
+    it.each<[string, unknown]>([
+      ['an empty body', {}],
+      ['an empty title', { title: '' }],
+      ['a whitespace-only title', { title: '   ' }],
+      ['a 256-character title', { title: 'a'.repeat(256) }],
+      ['a title with a null character', { title: 'To\u0000Do' }],
+      ['a position field', { title: 'Done', position: 5 }],
+      ['a boardId field', { title: 'Done', boardId: randomUUID() }],
+    ])('rejects %s with 400 and keeps the old title', async (_label, body) => {
+      const boardId = db.seedBoard(userA);
+      const [column] = await seedColumns(userA, boardId, 'To Do');
+
+      await renameColumn(userA, boardId, column.id, body).expect(400);
+
+      expect(db.update).not.toHaveBeenCalled();
+      expect(titles((await listColumns(userA, boardId).expect(200)).body)).toEqual(['To Do']);
+    });
+
+    it.each([
+      ['board', (columnId: string) => ['not-a-uuid', columnId]],
+      ['column', (_columnId: string, boardId: string) => [boardId, 'not-a-uuid']],
+    ] as const)('rejects a malformed %s id with 400 without querying', async (_label, ids) => {
+      const boardId = db.seedBoard(userA);
+      const [column] = await seedColumns(userA, boardId, 'To Do');
+      db.findBoard.mockClear();
+      const [pathBoard, pathColumn] = ids(column.id, boardId);
+
+      await renameColumn(userA, pathBoard, pathColumn).expect(400);
+
+      expect(db.findBoard).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for an unknown column on an own board', async () => {
+      const boardId = db.seedBoard(userA);
+
+      const response = await renameColumn(userA, boardId, randomUUID()).expect(404);
+
+      expect(response.body.message).toBe('Column not found');
+    });
+
+    it('does not rename a column through another board of the same user', async () => {
+      const first = db.seedBoard(userA);
+      const second = db.seedBoard(userA);
+      const [column] = await seedColumns(userA, first, 'To Do');
+
+      await renameColumn(userA, second, column.id, { title: 'Moved?' }).expect(404);
+
+      expect(titles((await listColumns(userA, first).expect(200)).body)).toEqual(['To Do']);
+    });
+
+    it('resolves upper-case ids the same way as lower-case ones', async () => {
+      const boardId = db.seedBoard(userA);
+      const [column] = await seedColumns(userA, boardId, 'To Do');
+
+      const response = await renameColumn(userA, boardId.toUpperCase(), column.id.toUpperCase(), {
+        title: 'Done',
+      }).expect(200);
+
+      expect(response.body.id).toBe(column.id);
+      expect(response.body.boardId).toBe(boardId);
+    });
+
+    describe('access between two users', () => {
+      it("answers 404 for another user's column and keeps its title", async () => {
+        const boardOfA = db.seedBoard(userA, 'Secret');
+        const [column] = await seedColumns(userA, boardOfA, 'Private column');
+
+        const response = await renameColumn(userB, boardOfA, column.id, { title: 'Hijacked' }).expect(404);
+
+        expect(response.body.message).toBe('Board not found');
+        expect(JSON.stringify(response.body)).not.toMatch(/Secret|Private column/);
+        expect(db.update).not.toHaveBeenCalled();
+        expect(titles((await listColumns(userA, boardOfA).expect(200)).body)).toEqual(['Private column']);
+      });
+
+      it("gives the same response for another user's column as for an unknown board", async () => {
+        const boardOfA = db.seedBoard(userA);
+        const [column] = await seedColumns(userA, boardOfA, 'To Do');
+
+        const foreign = await renameColumn(userB, boardOfA, column.id);
+        const missing = await renameColumn(userB, randomUUID(), column.id);
+
+        expect(foreign.status).toBe(404);
+        expect(foreign.body).toEqual(missing.body);
+      });
+
+      it("does not rename another user's column through the attacker's own board", async () => {
+        const boardOfA = db.seedBoard(userA);
+        const boardOfB = db.seedBoard(userB);
+        const [column] = await seedColumns(userA, boardOfA, 'To Do');
+
+        await renameColumn(userB, boardOfB, column.id, { title: 'Hijacked' }).expect(404);
+
+        expect(titles((await listColumns(userA, boardOfA).expect(200)).body)).toEqual(['To Do']);
+      });
+
+      it('still lets the owner rename after the other user was refused', async () => {
+        const boardOfA = db.seedBoard(userA);
+        const [column] = await seedColumns(userA, boardOfA, 'To Do');
+
+        await renameColumn(userB, boardOfA, column.id, { title: 'Hijacked' }).expect(404);
+        await renameColumn(userA, boardOfA, column.id, { title: 'Mine' }).expect(200);
+
+        expect(titles((await listColumns(userA, boardOfA).expect(200)).body)).toEqual(['Mine']);
+      });
     });
   });
 

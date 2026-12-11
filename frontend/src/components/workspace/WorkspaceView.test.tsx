@@ -50,7 +50,7 @@ it('closes the drawer after a board is selected and keeps selection in the conta
   expect(dialog.hasAttribute('open')).toBe(false);
 });
 
-it('keeps the drawer open when edit or delete is used', () => {
+it('keeps the drawer open when delete is used', () => {
   const board = { id: 'a', title: 'Project office', icon: 'project' as const };
   act(() =>
     dom.root.render(
@@ -60,9 +60,34 @@ it('keeps the drawer open when edit or delete is used', () => {
   const menu = dom.host.querySelector<HTMLButtonElement>('button[aria-label="Open navigation"]')!;
   act(() => menu.click());
   const dialog = dom.host.querySelector('dialog')!;
-  act(() => dialog.querySelector<HTMLButtonElement>('button[aria-label^="Edit"]')!.click());
   act(() => dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete"]')!.click());
   expect(menu.getAttribute('aria-expanded')).toBe('true');
+});
+
+it('closes the drawer before asking the container to open the edit modal', () => {
+  const onEditBoard = vi.fn();
+  const onSelectBoard = vi.fn();
+  const board = { id: 'a', title: 'Project office', icon: 'project' as const };
+  act(() =>
+    dom.root.render(
+      <WorkspaceView
+        user={{ username: 'User', email: 'user@example.test' }}
+        boards={[board]}
+        onEditBoard={onEditBoard}
+        onSelectBoard={onSelectBoard}
+      />,
+    ),
+  );
+  const menu = dom.host.querySelector<HTMLButtonElement>('button[aria-label="Open navigation"]')!;
+  act(() => menu.click());
+  const dialog = dom.host.querySelector('dialog')!;
+  act(() =>
+    dialog.querySelector<HTMLButtonElement>('button[aria-label="Edit Project office"]')!.click(),
+  );
+  expect(onEditBoard).toHaveBeenCalledExactlyOnceWith(board);
+  expect(onSelectBoard).not.toHaveBeenCalled();
+  expect(menu.getAttribute('aria-expanded')).toBe('false');
+  expect(dialog.hasAttribute('open')).toBe(false);
 });
 
 it('closes the drawer before asking the container to open the create modal', () => {

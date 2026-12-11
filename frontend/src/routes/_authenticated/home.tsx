@@ -8,13 +8,20 @@ import {
   boardQueryOptions,
   boardsQueryOptions,
   CreateBoardModal,
+  EditBoardModal,
   isBoardNotFound,
 } from '../../features/boards';
-import { AddColumnModal, columnsQueryOptions, useColumnDeletion } from '../../features/columns';
+import {
+  AddColumnModal,
+  columnsQueryOptions,
+  EditColumnModal,
+  useColumnDeletion,
+} from '../../features/columns';
 import { WorkspaceView } from '../../components/workspace/WorkspaceView';
 import type {
   WorkspaceActiveBoard,
   WorkspaceBoardsStatus,
+  WorkspaceColumn,
   WorkspaceColumnsState,
 } from '../../components/workspace/workspace-types';
 
@@ -29,8 +36,20 @@ export function HomePage() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [creating, setCreating] = useState(false);
+  // Only the id: the modal always edits the board as it is in the list now, and closes
+  // by itself if that board disappears.
+  const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
   // Remembers the board the modal was opened for, so switching boards closes it.
   const [addingColumnTo, setAddingColumnTo] = useState<string | null>(null);
+  // Same for Edit column: the column is only edited on the board it was opened from.
+  const [editingColumn, setEditingColumn] = useState<{
+    boardId: string;
+    column: WorkspaceColumn;
+  } | null>(null);
+  // Leaving the board (a board link, Back or Forward) dismisses its modals for good: coming back
+  // through browser history must not reopen a modal the user never confirmed or closed.
+  if (addingColumnTo !== null && addingColumnTo !== boardId) setAddingColumnTo(null);
+  if (editingColumn !== null && editingColumn.boardId !== boardId) setEditingColumn(null);
 
   const boardsQuery = useQuery({ ...boardsQueryOptions(userId), enabled: Boolean(userId) });
   const validBoardId = boardId !== undefined && boardIdSchema.safeParse(boardId).success;
@@ -47,6 +66,8 @@ export function HomePage() {
   });
   // Deleting needs no confirmation; the column stays until the server confirms the delete.
   const columnDeletion = useColumnDeletion(userId, validBoardId ? boardId : '');
+
+  const editingBoard = boardsQuery.data?.find((board) => board.id === editingBoardId) ?? null;
 
   const boardsStatus: WorkspaceBoardsStatus =
     boardsQuery.status === 'pending'
@@ -115,9 +136,13 @@ export function HomePage() {
         activeBoard={activeBoard}
         onCreateBoard={() => setCreating(true)}
         onSelectBoard={(board) => void navigate({ to: '/home', search: { boardId: board.id } })}
+        onEditBoard={(board) => setEditingBoardId(board.id)}
         onRetryBoards={() => void boardsQuery.refetch()}
         onAddColumn={() => {
           if (validBoardId) setAddingColumnTo(boardId);
+        }}
+        onEditColumn={(column) => {
+          if (validBoardId) setEditingColumn({ boardId, column });
         }}
         onDeleteColumn={(column) => {
           if (validBoardId) void columnDeletion.remove(column.id);
@@ -136,6 +161,12 @@ export function HomePage() {
           void navigate({ to: '/home', search: { boardId: board.id } });
         }}
       />
+      <EditBoardModal
+        board={editingBoard}
+        userId={userId}
+        onClose={() => setEditingBoardId(null)}
+        onSaved={() => setEditingBoardId(null)}
+      />
       {validBoardId && (
         <AddColumnModal
           open={addingColumnTo === boardId}
@@ -143,6 +174,15 @@ export function HomePage() {
           boardId={boardId}
           onClose={() => setAddingColumnTo(null)}
           onCreated={() => setAddingColumnTo(null)}
+        />
+      )}
+      {validBoardId && (
+        <EditColumnModal
+          column={editingColumn?.boardId === boardId ? editingColumn.column : null}
+          userId={userId}
+          boardId={boardId}
+          onClose={() => setEditingColumn(null)}
+          onSaved={() => setEditingColumn(null)}
         />
       )}
       {editingProfile && user && (

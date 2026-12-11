@@ -29,7 +29,7 @@ export type WorkspaceColumnsState =
   | { status: 'error'; onRetry: () => void }
   | { status: 'ready'; columns: readonly WorkspaceColumn[] };
 
-/** Board-area actions; rename columns (#41) and Add another card (#89) are wired later. */
+/** Board-area actions; Add another card (#89) is wired later. */
 export interface WorkspaceBoardActions {
   onCreateBoard?: () => void;
   onAddColumn?: () => void;

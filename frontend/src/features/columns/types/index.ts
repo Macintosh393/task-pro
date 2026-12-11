@@ -11,3 +11,6 @@ export interface Column {
 export interface CreateColumnInput {
   title: string;
 }
+
+/** Renaming takes the same title rules as creation. */
+export type UpdateColumnInput = CreateColumnInput;

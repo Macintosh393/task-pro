@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -13,6 +13,7 @@ import {
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { ColumnsService } from './columns.service.js';
 import { CreateColumnDto } from './dto/create-column.dto.js';
+import { UpdateColumnDto } from './dto/update-column.dto.js';
 import { BoardColumn } from './entities/column.entity.js';
 
 @ApiBearerAuth()
@@ -42,6 +43,21 @@ export class ColumnsController {
     @Param('boardId', new ParseUUIDPipe()) boardId: string,
   ): Promise<BoardColumn[]> {
     return this.columnsService.findAllByBoard(userId, boardId);
+  }
+
+  @Patch(':columnId')
+  @ApiOkResponse({ type: BoardColumn, description: 'The renamed column; its place on the board does not change' })
+  @ApiBadRequestResponse({ description: 'Invalid title, or board or column id is not a UUID' })
+  @ApiNotFoundResponse({
+    description: 'Board does not exist or belongs to another user, or the column is not on this board',
+  })
+  update(
+    @CurrentUser('sub') userId: string,
+    @Param('boardId', new ParseUUIDPipe()) boardId: string,
+    @Param('columnId', new ParseUUIDPipe()) columnId: string,
+    @Body() dto: UpdateColumnDto,
+  ): Promise<BoardColumn> {
+    return this.columnsService.update(userId, boardId, columnId, dto);
   }
 
   @Delete(':columnId')

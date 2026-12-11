@@ -5,6 +5,7 @@ import type { BoardsService } from '../boards/boards.service.js';
 import type { Board } from '../boards/entities/board.entity.js';
 import { ColumnsService } from './columns.service.js';
 import { CreateColumnDto } from './dto/create-column.dto.js';
+import { UpdateColumnDto } from './dto/update-column.dto.js';
 import { BoardColumn } from './entities/column.entity.js';
 
 const NEXT_POSITION_SQL = 'SELECT COALESCE(MAX("existing"."position") + 1, 0) ...';
@@ -16,6 +17,8 @@ function createQueryBuilderSpy(row: Partial<BoardColumn>) {
     where: vi.fn(() => builder),
     getQuery: vi.fn(() => NEXT_POSITION_SQL),
     insert: vi.fn(() => builder),
+    update: vi.fn(() => builder),
+    set: vi.fn(() => builder),
     into: vi.fn(() => builder),
     values: vi.fn(() => builder),
     setParameter: vi.fn(() => builder),
@@ -32,7 +35,12 @@ describe('ColumnsService', () => {
   let builder: ReturnType<typeof createQueryBuilderSpy>;
   let transactionManager: { createQueryBuilder: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
   let dataSource: {
-    manager: { find: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
+    manager: {
+      find: ReturnType<typeof vi.fn>;
+      createQueryBuilder: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+      delete: ReturnType<typeof vi.fn>;
+    };
     transaction: ReturnType<typeof vi.fn>;
   };
 
@@ -53,6 +61,8 @@ describe('ColumnsService', () => {
     dataSource = {
       manager: {
         find: vi.fn().mockResolvedValue([]),
+        createQueryBuilder: vi.fn(() => builder),
+        create: vi.fn((_entity: unknown, data: Partial<BoardColumn>) => Object.assign(new BoardColumn(), data)),
         delete: vi.fn().mockResolvedValue({ raw: [], affected: 1 }),
       },
       transaction: vi.fn((_isolation: string, run: (m: typeof transactionManager) => Promise<unknown>) =>
@@ -178,6 +188,83 @@ describe('ColumnsService', () => {
       boardsService.findOneOwnedOrFail.mockRejectedValue(new NotFoundException('Board not found'));
 
       await expect(service.findAllByBoard(userId, boardId)).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('update()', () => {
+    const rename = (title: string) => Object.assign(new UpdateColumnDto(), { title });
+    const renamed = { ...row, title: 'Done' };
+
+    beforeEach(() => {
+      builder.execute.mockResolvedValue({ raw: [renamed] });
+    });
+
+    it('checks the board ownership without a transaction or a lock', async () => {
+      await service.update(userId, boardId, columnId, rename('Done'));
+
+      expect(boardsService.findOneOwnedOrFail).toHaveBeenCalledWith(userId, boardId);
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('updates only the title of that column on the checked board and returns the row', async () => {
+      await service.update(userId, boardId, columnId, rename('Done'));
+
+      expect(builder.update).toHaveBeenCalledWith(BoardColumn);
+      expect(builder.set).toHaveBeenCalledWith({ title: 'Done' });
+      expect(builder.where).toHaveBeenCalledWith({ id: columnId, boardId });
+      expect(builder.returning).toHaveBeenCalledWith('*');
+    });
+
+    it('scopes the update to the board id read from the database, not as written in the path', async () => {
+      await service.update(userId, boardId.toUpperCase(), columnId, rename('Done'));
+
+      expect(builder.where).toHaveBeenCalledWith({ id: columnId, boardId });
+    });
+
+    it('ignores position and board fields smuggled onto the dto', async () => {
+      const tampered = Object.assign(rename('Done'), { boardId: 'other-board', position: 99 });
+
+      await service.update(userId, boardId, columnId, tampered);
+
+      expect(builder.set).toHaveBeenCalledWith({ title: 'Done' });
+    });
+
+    it('updates only after the board was checked', async () => {
+      await service.update(userId, boardId, columnId, rename('Done'));
+
+      const checkedAt = boardsService.findOneOwnedOrFail.mock.invocationCallOrder[0];
+      const updatedAt = builder.execute.mock.invocationCallOrder[0];
+      expect(checkedAt).toBeLessThan(updatedAt);
+    });
+
+    it('returns the updated row as a BoardColumn entity', async () => {
+      const result = await service.update(userId, boardId, columnId, rename('Done'));
+
+      expect(dataSource.manager.create).toHaveBeenCalledWith(BoardColumn, renamed);
+      expect(result).toBeInstanceOf(BoardColumn);
+      expect(result).toEqual(Object.assign(new BoardColumn(), renamed));
+    });
+
+    it('propagates 404 and updates nothing when the board is missing or foreign', async () => {
+      boardsService.findOneOwnedOrFail.mockRejectedValue(new NotFoundException('Board not found'));
+
+      await expect(service.update(userId, boardId, columnId, rename('Done'))).rejects.toThrow('Board not found');
+      expect(builder.execute).not.toHaveBeenCalled();
+    });
+
+    it('throws 404 when the column is not on the board', async () => {
+      builder.execute.mockResolvedValue({ raw: [] });
+
+      await expect(service.update(userId, boardId, columnId, rename('Done'))).rejects.toThrow(
+        new NotFoundException('Column not found'),
+      );
+    });
+
+    it('propagates database errors from the update', async () => {
+      const failure = new Error('connection lost');
+      builder.execute.mockRejectedValue(failure);
+
+      await expect(service.update(userId, boardId, columnId, rename('Done'))).rejects.toBe(failure);
     });
   });
 
