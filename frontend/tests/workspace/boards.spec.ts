@@ -347,6 +347,49 @@ test('a failed edit keeps the modal open with the entered values', async ({ page
   await expect(page.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible();
 });
 
+test('a board read answered before an edit does not bring back the old values', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockBoardsApi(page, [makeBoard(officeId, 'Before edit')]);
+  // Registered later, so it takes precedence: the first read of the board is answered with
+  // the values before the edit, but delivered only after the edit is saved.
+  let releaseRead = () => {};
+  const readGate = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
+  let held = false;
+  await page.route('**/api/boards/' + officeId, async (route) => {
+    if (held || route.request().method() !== 'GET') return route.fallback();
+    held = true;
+    const stale = makeBoard(officeId, 'Before edit');
+    await readGate;
+    await route.fulfill({ status: 200, json: stale });
+  });
+  await page.goto('/home?boardId=' + officeId);
+  const nav = await navigation(page);
+  await nav.getByRole('button', { name: 'Edit Before edit' }).click();
+  const modal = page.getByRole('dialog', { name: 'Edit board' });
+  await modal.getByRole('textbox', { name: 'Title' }).fill('After edit');
+  await modal.getByRole('radio', { name: 'Background 1', exact: true }).check();
+  await modal.getByRole('button', { name: 'Edit' }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.getByRole('heading', { level: 1, name: 'After edit' })).toBeVisible();
+
+  const staleDelivered = page.waitForResponse((response) =>
+    response.url().endsWith('/api/boards/' + officeId),
+  );
+  releaseRead();
+  await staleDelivered;
+  await page.waitForTimeout(500);
+  await expect(nav.getByRole('button', { name: 'After edit', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'After edit' })).toBeVisible();
+  await expect(page.locator('section.workspace-board')).toHaveCSS(
+    'background-image',
+    /bg-01-desktop/,
+  );
+});
+
 test('a board opened by an upper-case id shows its edit right away', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockBoardsApi(page, [makeBoard(officeId, 'Project office', 'star', 'bg-02')]);
