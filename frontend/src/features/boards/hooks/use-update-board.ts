@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { updateBoard } from '../api/boards.api';
 import { boardKeys } from '../queries/board-queries';
-import type { Board, BoardInput } from '../types';
+import type { Board, UpdateBoardInput } from '../types';
 
 interface UpdateBoardVariables {
   boardId: string;
-  input: BoardInput;
+  input: UpdateBoardInput;
 }
 
 export function useUpdateBoard(userId: string) {

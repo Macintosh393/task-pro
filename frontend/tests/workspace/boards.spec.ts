@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const user = {
@@ -28,8 +28,11 @@ function makeBoard(id: string, title: string, icon = 'project', background = 'no
   return { id, title, icon, background, createdAt: now, updatedAt: now };
 }
 
-/** Test-only in-memory boards API that follows the feat/boards-backend contract. */
-async function mockBoardsApi(page: Page, initial: Board[] = []) {
+/**
+ * Test-only in-memory boards API that follows the feat/boards-backend contract. Mocked on a
+ * context, every tab of it shares the same boards.
+ */
+async function mockBoardsApi(page: Page | BrowserContext, initial: Board[] = []) {
   const boards = [...initial];
   const state = { failList: false, created: 0, failUpdate: false, updates: [] as unknown[] };
   await page.route('**/api/users/me', (route) => route.fulfill({ status: 200, json: user }));
@@ -411,6 +414,40 @@ test('a board opened by an upper-case id shows its edit right away', async ({ pa
   await expect(page.locator('section.workspace-board')).toHaveCSS(
     'background-image',
     /bg-09-desktop/,
+  );
+});
+
+test('changing only the background in a second tab keeps the title saved in the first', async ({
+  context,
+}) => {
+  const state = await mockBoardsApi(context, [
+    makeBoard(officeId, 'Project office', 'star', 'bg-02'),
+  ]);
+  const tabs = [await context.newPage(), await context.newPage()];
+  for (const tab of tabs) {
+    await tab.setViewportSize({ width: 1440, height: 900 });
+    await tab.goto('/home?boardId=' + officeId);
+    await tab.getByRole('button', { name: 'Edit Project office' }).click();
+    await expect(tab.getByRole('dialog', { name: 'Edit board' })).toBeVisible();
+  }
+  const [first, second] = tabs.map((tab) => tab.getByRole('dialog', { name: 'Edit board' }));
+
+  await first.getByRole('textbox', { name: 'Title' }).fill('Renamed in A');
+  await first.getByRole('button', { name: 'Edit' }).click();
+  await expect(first).toBeHidden();
+
+  await tabs[1].bringToFront();
+  await second.getByRole('radio', { name: 'Background 4' }).check();
+  await second.getByRole('button', { name: 'Edit' }).click();
+  await expect(second).toBeHidden();
+  expect(state.updates).toEqual([{ title: 'Renamed in A' }, { background: 'bg-04' }]);
+  await expect(tabs[1].getByRole('heading', { level: 1, name: 'Renamed in A' })).toBeVisible();
+
+  await tabs[1].reload();
+  await expect(tabs[1].getByRole('heading', { level: 1, name: 'Renamed in A' })).toBeVisible();
+  await expect(tabs[1].locator('section.workspace-board')).toHaveCSS(
+    'background-image',
+    /bg-04-desktop/,
   );
 });
 

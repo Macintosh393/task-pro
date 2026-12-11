@@ -138,6 +138,29 @@ it('sends the trimmed title with the chosen icon and background, and updates the
   expect(queryClient.getQueryData(boardKeys.detail('u1', office.id))).toEqual(saved);
 });
 
+it('sends only the fields changed in this form, so it keeps a title saved elsewhere', async () => {
+  const saved: Board = { ...office, title: 'Renamed in another tab', background: 'bg-15' };
+  vi.mocked(api.updateBoard).mockResolvedValue(saved);
+  vi.mocked(api.getBoards).mockResolvedValue([saved, other]);
+  const { render, onSaved } = setup();
+  // The list catches up with a title saved in another tab while this form is open.
+  render({ board: { ...office, title: 'Renamed in another tab' } });
+  act(() => dom.host.querySelector<HTMLInputElement>('input[value="bg-15"]')!.click());
+  await submit();
+  expect(api.updateBoard).toHaveBeenCalledExactlyOnceWith(office.id, { background: 'bg-15' });
+  expect(onSaved).toHaveBeenCalledExactlyOnceWith(saved);
+});
+
+it('sends an empty update when nothing was changed', async () => {
+  vi.mocked(api.updateBoard).mockResolvedValue(office);
+  vi.mocked(api.getBoards).mockResolvedValue([office, other]);
+  const { onSaved } = setup();
+  typeTitle(' Project office ');
+  await submit();
+  expect(api.updateBoard).toHaveBeenCalledExactlyOnceWith(office.id, {});
+  expect(onSaved).toHaveBeenCalledExactlyOnceWith(office);
+});
+
 it('shows the server error and keeps the entered values', async () => {
   vi.mocked(api.updateBoard).mockRejectedValue({
     response: { status: 404, data: { message: 'Board not found' } },

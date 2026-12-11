@@ -17,5 +17,5 @@ export interface BoardInput {
 }
 
 export type CreateBoardInput = BoardInput;
-/** The backend also accepts a subset; the Edit board form always sends all three. */
+/** Only the sent fields change; the Edit board form sends just the ones the user changed. */
 export type UpdateBoardInput = Partial<BoardInput>;
