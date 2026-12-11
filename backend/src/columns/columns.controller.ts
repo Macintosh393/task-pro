@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiUnauthorizedResponse,
@@ -57,5 +58,20 @@ export class ColumnsController {
     @Body() dto: UpdateColumnDto,
   ): Promise<BoardColumn> {
     return this.columnsService.update(userId, boardId, columnId, dto);
+  }
+
+  @Delete(':columnId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse({ description: 'The column and its cards are deleted; other columns keep their order' })
+  @ApiBadRequestResponse({ description: 'Board or column id is not a UUID' })
+  @ApiNotFoundResponse({
+    description: 'Board does not exist or belongs to another user, or the column is not on this board',
+  })
+  remove(
+    @CurrentUser('sub') userId: string,
+    @Param('boardId', new ParseUUIDPipe()) boardId: string,
+    @Param('columnId', new ParseUUIDPipe()) columnId: string,
+  ): Promise<void> {
+    return this.columnsService.remove(userId, boardId, columnId);
   }
 }

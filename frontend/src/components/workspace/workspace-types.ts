@@ -21,6 +21,10 @@ export type WorkspaceBoardsStatus = 'loading' | 'ready' | 'error';
 export interface WorkspaceColumn {
   id: string;
   title: string;
+  /** A delete request for this column is in flight. */
+  deleting?: boolean;
+  /** Why the last delete of this column failed; the column stays on the board. */
+  deleteError?: string;
 }
 
 /** Columns of the active board, already in their stored order. */
@@ -29,7 +33,7 @@ export type WorkspaceColumnsState =
   | { status: 'error'; onRetry: () => void }
   | { status: 'ready'; columns: readonly WorkspaceColumn[] };
 
-/** Board-area actions; delete columns (#42) and Add another card (#89) are wired later. */
+/** Board-area actions; Add another card (#89) is wired later. */
 export interface WorkspaceBoardActions {
   onCreateBoard?: () => void;
   onAddColumn?: () => void;
@@ -46,7 +50,8 @@ export type WorkspaceActiveBoard =
   | { status: 'error'; onRetry: () => void }
   | {
       status: 'ready';
-      board: { title: string; background: BoardBackground };
+      /** `id` scopes per-board UI state, such as focus after a column delete. */
+      board: { id: string; title: string; background: BoardBackground };
       columns: WorkspaceColumnsState;
     };
 

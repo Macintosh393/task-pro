@@ -12,7 +12,12 @@ import {
   isBoardNotFound,
   useBoardDeletion,
 } from '../../features/boards';
-import { AddColumnModal, columnsQueryOptions, EditColumnModal } from '../../features/columns';
+import {
+  AddColumnModal,
+  columnsQueryOptions,
+  EditColumnModal,
+  useColumnDeletion,
+} from '../../features/columns';
 import { WorkspaceView } from '../../components/workspace/WorkspaceView';
 import type {
   WorkspaceActiveBoard,
@@ -63,6 +68,8 @@ export function HomePage() {
     ...columnsQueryOptions(userId, openBoardId),
     enabled: Boolean(userId) && validBoardId,
   });
+  // Deleting needs no confirmation; the column stays until the server confirms the delete.
+  const columnDeletion = useColumnDeletion(userId, validBoardId ? boardId : '');
 
   const editingBoard = boardsQuery.data?.find((board) => board.id === editingBoardId) ?? null;
 
@@ -93,13 +100,24 @@ export function HomePage() {
       activeBoard = { status: 'not-found', onBack: openWorkspace };
     } else if (boardQuery.data) {
       const columns: WorkspaceColumnsState = columnsQuery.data
-        ? { status: 'ready', columns: columnsQuery.data }
+        ? {
+            status: 'ready',
+            columns: columnsQuery.data.map((column) => ({
+              ...column,
+              deleting: columnDeletion.isDeleting(column.id),
+              deleteError: columnDeletion.errorFor(column.id),
+            })),
+          }
         : columnsQuery.isError
           ? { status: 'error', onRetry: () => void columnsQuery.refetch() }
           : { status: 'loading' };
       activeBoard = {
         status: 'ready',
-        board: { title: boardQuery.data.title, background: boardQuery.data.background },
+        board: {
+          id: boardQuery.data.id,
+          title: boardQuery.data.title,
+          background: boardQuery.data.background,
+        },
         columns,
       };
     } else if (boardQuery.isError) {
@@ -146,6 +164,9 @@ export function HomePage() {
         }}
         onEditColumn={(column) => {
           if (validBoardId) setEditingColumn({ boardId, column });
+        }}
+        onDeleteColumn={(column) => {
+          if (validBoardId) void columnDeletion.remove(column.id);
         }}
         onLogout={handleLogout}
         logoutPending={loggingOut}

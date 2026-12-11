@@ -129,6 +129,7 @@ it('keeps sidebar selection and board header in sync with controlled data', () =
               ? {
                   status: 'ready',
                   board: {
+                    id: activeBoardId!,
                     title: boards.find((board) => board.id === activeBoardId)!.title,
                     background: 'none',
                   },

@@ -12,6 +12,7 @@ describe('ColumnsController', () => {
     create: ReturnType<typeof vi.fn>;
     findAllByBoard: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
+    remove: ReturnType<typeof vi.fn>;
   };
 
   const userId = '11111111-1111-4111-8111-111111111111';
@@ -19,7 +20,7 @@ describe('ColumnsController', () => {
   const column = { id: '33333333-3333-4333-8333-333333333333', boardId, title: 'To Do', position: 0 } as BoardColumn;
 
   beforeEach(() => {
-    columnsService = { create: vi.fn(), findAllByBoard: vi.fn(), update: vi.fn() };
+    columnsService = { create: vi.fn(), findAllByBoard: vi.fn(), update: vi.fn(), remove: vi.fn() };
     controller = new ColumnsController(columnsService as unknown as ColumnsService);
   });
 
@@ -51,6 +52,14 @@ describe('ColumnsController', () => {
 
     expect(columnsService.update).toHaveBeenCalledWith(userId, boardId, column.id, dto);
     expect(result).toBe(renamed);
+  });
+
+  it('remove() passes the session user and the path ids to the service and returns nothing', async () => {
+    columnsService.remove.mockResolvedValue(undefined);
+
+    await expect(controller.remove(userId, boardId, column.id)).resolves.toBeUndefined();
+
+    expect(columnsService.remove).toHaveBeenCalledWith(userId, boardId, column.id);
   });
 
   it('propagates NotFoundException', async () => {

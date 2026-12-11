@@ -39,6 +39,7 @@ describe('ColumnsService', () => {
       find: ReturnType<typeof vi.fn>;
       createQueryBuilder: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
+      delete: ReturnType<typeof vi.fn>;
     };
     transaction: ReturnType<typeof vi.fn>;
   };
@@ -62,6 +63,7 @@ describe('ColumnsService', () => {
         find: vi.fn().mockResolvedValue([]),
         createQueryBuilder: vi.fn(() => builder),
         create: vi.fn((_entity: unknown, data: Partial<BoardColumn>) => Object.assign(new BoardColumn(), data)),
+        delete: vi.fn().mockResolvedValue({ raw: [], affected: 1 }),
       },
       transaction: vi.fn((_isolation: string, run: (m: typeof transactionManager) => Promise<unknown>) =>
         run(transactionManager),
@@ -263,6 +265,57 @@ describe('ColumnsService', () => {
       builder.execute.mockRejectedValue(failure);
 
       await expect(service.update(userId, boardId, columnId, rename('Done'))).rejects.toBe(failure);
+    });
+  });
+
+  describe('remove()', () => {
+    it('checks the board ownership without a transaction or a lock', async () => {
+      await service.remove(userId, boardId, columnId);
+
+      expect(boardsService.findOneOwnedOrFail).toHaveBeenCalledWith(userId, boardId);
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('deletes only that column of the checked board', async () => {
+      await expect(service.remove(userId, boardId, columnId)).resolves.toBeUndefined();
+
+      expect(dataSource.manager.delete).toHaveBeenCalledExactlyOnceWith(BoardColumn, { id: columnId, boardId });
+    });
+
+    it('scopes the delete to the board id read from the database, not as written in the path', async () => {
+      await service.remove(userId, boardId.toUpperCase(), columnId);
+
+      expect(dataSource.manager.delete).toHaveBeenCalledWith(BoardColumn, { id: columnId, boardId });
+    });
+
+    it('deletes only after the board was checked', async () => {
+      await service.remove(userId, boardId, columnId);
+
+      const checkedAt = boardsService.findOneOwnedOrFail.mock.invocationCallOrder[0];
+      const deletedAt = dataSource.manager.delete.mock.invocationCallOrder[0];
+      expect(checkedAt).toBeLessThan(deletedAt);
+    });
+
+    it('propagates 404 and deletes nothing when the board is missing or foreign', async () => {
+      boardsService.findOneOwnedOrFail.mockRejectedValue(new NotFoundException('Board not found'));
+
+      await expect(service.remove(userId, boardId, columnId)).rejects.toThrow('Board not found');
+      expect(dataSource.manager.delete).not.toHaveBeenCalled();
+    });
+
+    it('throws 404 when the column is not on the board', async () => {
+      dataSource.manager.delete.mockResolvedValue({ raw: [], affected: 0 });
+
+      await expect(service.remove(userId, boardId, columnId)).rejects.toThrow(
+        new NotFoundException('Column not found'),
+      );
+    });
+
+    it('propagates database errors from the delete', async () => {
+      const failure = new Error('connection lost');
+      dataSource.manager.delete.mockRejectedValue(failure);
+
+      await expect(service.remove(userId, boardId, columnId)).rejects.toBe(failure);
     });
   });
 });

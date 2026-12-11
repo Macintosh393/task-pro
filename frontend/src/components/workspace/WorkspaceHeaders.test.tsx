@@ -43,7 +43,7 @@ it('keeps empty board data and forwards the selected board and filters action', 
       <WorkspaceBoard
         activeBoard={{
           status: 'ready',
-          board: { title: 'Selected board', background: 'none' },
+          board: { id: 'b-selected', title: 'Selected board', background: 'none' },
           columns: { status: 'ready', columns: [] },
         }}
         onOpenFilters={filters}

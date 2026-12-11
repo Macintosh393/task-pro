@@ -33,10 +33,19 @@ export function WorkspaceColumn({ column, onEdit, onDelete, onAddCard }: Workspa
           icon="trash"
           iconSize={16}
           aria-label={`Delete column ${column.title}`}
-          className={actionClass}
+          loading={column.deleting}
+          className={`workspace-column__delete ${actionClass}`}
           onClick={() => onDelete(column)}
         />
       </div>
+      {column.deleteError && (
+        <p
+          role="alert"
+          className="workspace-column__error m-0 shrink-0 rounded-lg border border-action-danger bg-action-danger/10 p-3 text-xs font-medium wrap-anywhere text-action-danger"
+        >
+          {column.deleteError}
+        </p>
+      )}
       {/* Own vertical scroll for cards (#44); the scrollbar sits in the gap after the column. */}
       <div className="workspace-column__cards -me-4 min-h-0 overflow-y-auto overscroll-y-contain pe-1.5[scrollbar-color:var(--text-caption)_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin] empty:hidden" />
       <Button

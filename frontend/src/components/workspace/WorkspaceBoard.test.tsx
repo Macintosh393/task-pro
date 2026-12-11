@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { setupDomTest } from '../../test/setupDomTest';
 import { WorkspaceBoard } from './WorkspaceBoard';
 import type { WorkspaceColumnsState } from './workspace-types';
@@ -12,7 +12,7 @@ const buttons = () => [...dom.host.querySelectorAll('button')];
 const button = (name: string) =>
   buttons().find((item) => (item.getAttribute('aria-label') ?? item.textContent) === name)!;
 const noColumns: WorkspaceColumnsState = { status: 'ready', columns: [] };
-const plain = { title: 'Plain', background: 'none' } as const;
+const plain = { id: 'b-plain', title: 'Plain', background: 'none' } as const;
 
 it('prompts to create a board when nothing is selected', () => {
   const onCreateBoard = vi.fn();
@@ -33,7 +33,7 @@ it('shows the active board title and its viewport backgrounds', () => {
       <WorkspaceBoard
         activeBoard={{
           status: 'ready',
-          board: { title: 'Roadmap', background: 'bg-03' },
+          board: { id: 'b-roadmap', title: 'Roadmap', background: 'bg-03' },
           columns: noColumns,
         }}
       />,
@@ -107,6 +107,118 @@ it('renders columns in the given order with Add another column last', () => {
   expect(onEditColumn).toHaveBeenCalledWith(done);
   expect(onDeleteColumn).toHaveBeenCalledWith(todo);
   expect(onAddCard).toHaveBeenCalledWith(done);
+});
+
+it('shows a pending delete on its column and a failed delete inside that column', () => {
+  const columns = (todo: object, done: object): WorkspaceColumnsState => ({
+    status: 'ready',
+    columns: [
+      { id: 'c1', title: 'To Do', ...todo },
+      { id: 'c2', title: 'Done', ...done },
+    ],
+  });
+  const render = (state: WorkspaceColumnsState) =>
+    act(() =>
+      dom.root.render(
+        <WorkspaceBoard activeBoard={{ status: 'ready', board: plain, columns: state }} />,
+      ),
+    );
+
+  render(columns({ deleting: true }, {}));
+  expect(button('Delete column To Do').getAttribute('aria-busy')).toBe('true');
+  expect(button('Delete column To Do').disabled).toBe(true);
+  expect(button('Delete column Done').disabled).toBe(false);
+  expect(dom.host.querySelector('[role="alert"]')).toBeNull();
+
+  render(columns({}, { deleteError: 'Could not delete the column. Please try again.' }));
+  const [todoColumn, doneColumn] = dom.host.querySelectorAll('.workspace-column');
+  expect(todoColumn.querySelector('[role="alert"]')).toBeNull();
+  expect(doneColumn.querySelector('[role="alert"]')?.textContent).toBe(
+    'Could not delete the column. Please try again.',
+  );
+  expect(button('Delete column To Do').disabled).toBe(false);
+});
+
+describe('focus after a column delete settles', () => {
+  type Shown = [id: string, title: string, deleting?: boolean][];
+  const show = (columns: Shown, board: { id: string; title: string } = plain) =>
+    act(() =>
+      dom.root.render(
+        <WorkspaceBoard
+          activeBoard={{
+            status: 'ready',
+            board: { ...board, background: 'none' },
+            columns: {
+              status: 'ready',
+              columns: columns.map(([id, title, deleting]) => ({ id, title, deleting })),
+            },
+          }}
+        />,
+      ),
+    );
+  // A busy Delete is disabled; browsers then drop its focus to the page.
+  const dropFocus = () => (document.activeElement as HTMLElement | null)?.blur();
+  const focused = () =>
+    document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent;
+
+  it('gives focus back to Delete after a failed delete, so Enter retries', () => {
+    show([['c1', 'To Do']]);
+    button('Delete column To Do').focus();
+    // jsdom keeps focus on a button that becomes disabled, so drop it first.
+    dropFocus();
+    show([['c1', 'To Do', true]]);
+    show([['c1', 'To Do']]);
+    expect(focused()).toBe('Delete column To Do');
+  });
+
+  it('waits on an available action while the neighbouring Delete is still busy', () => {
+    show([
+      ['c1', 'To Do', true],
+      ['c2', 'Done', true],
+    ]);
+    dropFocus();
+    show([['c2', 'Done', true]]);
+    expect(focused()).toBe('Add another column');
+    // The neighbouring delete fails: focus goes back to its Delete, now available again.
+    show([['c2', 'Done']]);
+    expect(focused()).toBe('Delete column Done');
+  });
+
+  it('moves to the nearest Delete that is not busy', () => {
+    show([
+      ['c1', 'To Do'],
+      ['c2', 'Doing', true],
+      ['c3', 'Review', true],
+      ['c4', 'Done'],
+    ]);
+    dropFocus();
+    show([
+      ['c1', 'To Do'],
+      ['c3', 'Review', true],
+      ['c4', 'Done'],
+    ]);
+    expect(focused()).toBe('Delete column Done');
+  });
+
+  it('leaves focus alone when columns disappear without a delete', () => {
+    const other = { id: 'b-other', title: 'Other' };
+    show([], other);
+    show([['c1', 'To Do']]);
+    dropFocus();
+    // Back to the empty board, and a refetch without a column, move nothing.
+    show([], other);
+    expect(document.activeElement).toBe(document.body);
+    show([['c1', 'To Do']]);
+    show([]);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('does not carry a pending delete over to another board', () => {
+    show([['c1', 'To Do', true]]);
+    dropFocus();
+    show([['c9', 'Elsewhere']], { id: 'b-other', title: 'Other' });
+    expect(document.activeElement).toBe(document.body);
+  });
 });
 
 it('announces loading columns and offers a retry when they fail', () => {

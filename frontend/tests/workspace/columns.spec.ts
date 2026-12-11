@@ -45,6 +45,20 @@ async function mockColumnsApi(page: Page, titles: string[] = []) {
     failList: false,
     createError: null as null | { status: number; json: unknown },
     abortCreate: false,
+    deleteError: null as null | { status: number; json: unknown },
+    abortDelete: false,
+    /** While set, DELETE waits for this promise, so a test can look at the pending state. */
+    holdDelete: null as null | Promise<void>,
+    /** Per column: DELETE of that column waits for the promise, then aborts if listed. */
+    holdDeleteOf: {} as Record<string, Promise<void> | undefined>,
+    abortDeleteOf: new Set<string>(),
+    deleteRequests: 0,
+    deleted: [] as string[],
+    /** Deletes a column on the "server" only, as another tab or client would. */
+    removeElsewhere: (id: string) => {
+      const index = columns.findIndex((item) => item.id === id);
+      if (index !== -1) columns.splice(index, 1);
+    },
     updateError: null as null | { status: number; json: unknown },
     abortUpdate: false,
   };
@@ -89,6 +103,21 @@ async function mockColumnsApi(page: Page, titles: string[] = []) {
     if (!column) return route.fulfill({ status: 404, json: { message: 'Column not found' } });
     column.title = (request.postDataJSON() as { title: string }).title.trim();
     return route.fulfill({ status: 200, json: column });
+  });
+  await page.route('**/api/boards/*/columns/*', async (route: Route) => {
+    const request = route.request();
+    if (request.method() !== 'DELETE') return route.fallback();
+    state.deleteRequests += 1;
+    const id = new URL(request.url()).pathname.split('/').pop()!;
+    if (state.holdDelete) await state.holdDelete;
+    if (state.holdDeleteOf[id]) await state.holdDeleteOf[id];
+    if (state.abortDelete || state.abortDeleteOf.has(id)) return route.abort('connectionrefused');
+    if (state.deleteError) return route.fulfill(state.deleteError);
+    const index = columns.findIndex((item) => item.id === id);
+    if (index === -1) return route.fulfill({ status: 404, json: { message: 'Column not found' } });
+    columns.splice(index, 1);
+    state.deleted.push(id);
+    return route.fulfill({ status: 204, body: '' });
   });
   return state;
 }
@@ -451,6 +480,141 @@ test('Back and Forward do not reopen a column modal left open on the board', asy
   await page.getByRole('button', { name: 'Edit column A column' }).click({ timeout: 5_000 });
   await expect(edit).toBeVisible();
   await expect(add).toBeHidden();
+});
+
+test('Delete removes a column without confirmation and it stays gone after a reload', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockColumnsApi(page, ['To Do', 'In progress', 'Done']);
+  await openBoard(page);
+  let release!: () => void;
+  state.holdDelete = new Promise((resolve) => (release = resolve));
+
+  const remove = page.getByRole('button', { name: 'Delete column In progress' });
+  await remove.focus();
+  await page.keyboard.press('Enter');
+  // No confirmation dialog; the column stays until the server confirms.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(remove).toHaveAttribute('aria-busy', 'true');
+  await expect(remove).toBeDisabled();
+  expect(await columnTitles(page)).toEqual(['To Do', 'In progress', 'Done']);
+
+  release();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do', 'Done']);
+  expect(state.deleted).toEqual([columnId(2)]);
+  // Focus moves to Delete of the column that took the deleted one's place.
+  await expect(page.getByRole('button', { name: 'Delete column Done' })).toBeFocused();
+
+  await page.reload();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do', 'Done']);
+
+  state.holdDelete = null;
+  await page.getByRole('button', { name: 'Delete column Done' }).click();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do']);
+  await page.getByRole('button', { name: 'Delete column To Do' }).click();
+  await expect(page.locator('.workspace-column')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add another column' })).toBeVisible();
+});
+
+test('delete API errors keep the column and show the error inside it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockColumnsApi(page, ['To Do', 'Done']);
+  await openBoard(page);
+  const done = page.locator('.workspace-column').filter({ hasText: 'Done' });
+
+  state.deleteError = {
+    status: 500,
+    json: { message: 'Internal server error', statusCode: 500 },
+  };
+  await page.getByRole('button', { name: 'Delete column Done' }).click();
+  await expect(done.getByRole('alert')).toHaveText('Internal server error');
+  expect(await columnTitles(page)).toEqual(['To Do', 'Done']);
+  await expect(page.locator('.workspace-column').first().getByRole('alert')).toHaveCount(0);
+
+  state.deleteError = null;
+  state.abortDelete = true;
+  await page.getByRole('button', { name: 'Delete column Done' }).click();
+  await expect(done.getByRole('alert')).toHaveText(
+    'Could not delete the column. Please try again.',
+  );
+  expect(await columnTitles(page)).toEqual(['To Do', 'Done']);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  state.abortDelete = false;
+  await page.getByRole('button', { name: 'Delete column Done' }).click();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do']);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('after a failed delete focus is back on Delete and Enter retries it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockColumnsApi(page, ['To Do']);
+  await openBoard(page);
+  const remove = page.getByRole('button', { name: 'Delete column To Do' });
+
+  state.abortDelete = true;
+  await remove.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Could not delete the column. Please try again.',
+  );
+  await expect(remove).toBeEnabled();
+  await expect(remove).toBeFocused();
+
+  state.abortDelete = false;
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.workspace-column')).toHaveCount(0);
+  expect(state.deleteRequests).toBe(2);
+  await expect(page.getByRole('button', { name: 'Add another column' })).toBeFocused();
+});
+
+test('focus stays on an available action while the neighbouring delete is busy', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockColumnsApi(page, ['To Do', 'Done']);
+  await openBoard(page);
+  let releaseFirst!: () => void;
+  let releaseSecond!: () => void;
+  state.holdDeleteOf[columnId(1)] = new Promise((resolve) => (releaseFirst = resolve));
+  state.holdDeleteOf[columnId(2)] = new Promise((resolve) => (releaseSecond = resolve));
+  const removeDone = page.getByRole('button', { name: 'Delete column Done' });
+
+  await page.getByRole('button', { name: 'Delete column To Do' }).focus();
+  await page.keyboard.press('Enter');
+  await removeDone.focus();
+  await page.keyboard.press('Enter');
+  await expect(removeDone).toBeDisabled();
+
+  releaseFirst();
+  await expect.poll(() => columnTitles(page)).toEqual(['Done']);
+  // Delete of Done is still busy, so focus waits on Add another column instead of the page.
+  await expect(page.getByRole('button', { name: 'Add another column' })).toBeFocused();
+
+  state.abortDeleteOf.add(columnId(2));
+  releaseSecond();
+  await expect(page.getByRole('alert')).toHaveText(
+    'Could not delete the column. Please try again.',
+  );
+  await expect(removeDone).toBeFocused();
+  state.abortDeleteOf.clear();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.workspace-column')).toHaveCount(0);
+});
+
+test('a column already deleted elsewhere leaves the board after its 404', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockColumnsApi(page, ['To Do', 'Done']);
+  await openBoard(page);
+  state.removeElsewhere(columnId(2));
+
+  await page.getByRole('button', { name: 'Delete column Done' }).click();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do']);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(state.deleteRequests).toBe(1);
+  await page.reload();
+  await expect.poll(() => columnTitles(page)).toEqual(['To Do']);
 });
 
 test('a failed column load recovers with Try again', async ({ page }) => {

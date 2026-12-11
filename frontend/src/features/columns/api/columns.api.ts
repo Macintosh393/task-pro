@@ -27,3 +27,8 @@ export const updateColumn = async (
   );
   return response.data;
 };
+
+/** Deletes a column together with its cards; the other columns keep their order. */
+export const deleteColumn = async (boardId: string, columnId: string): Promise<void> => {
+  await apiClient.delete(`${columnsPath(boardId)}/${encodeURIComponent(columnId)}`);
+};
