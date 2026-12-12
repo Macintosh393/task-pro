@@ -65,6 +65,9 @@ export function WorkspaceColumn({ column, onEdit, onDelete, onAddCard }: Workspa
             </Button>
           </div>
         )}
+        {cards?.status === 'ready' && cards.filtered && cards.cards.length === 0 && (
+          <p className="text-sm text-text-description">No cards match this priority.</p>
+        )}
         {cards?.status === 'ready' &&
           cards.cards.map((card) => <BoardCard key={card.id} {...card} today={cards.today} />)}
       </div>
