@@ -115,6 +115,22 @@ test('shows validation errors without sending', async ({ page }) => {
   const { violations } = await new AxeBuilder({ page }).include('.ui-modal').analyze();
   expect(violations).toEqual([]);
   expect(api.requests).toEqual([]);
+
+  // Correcting the fields clears the errors and lets the same form go through.
+  await fill(dialog);
+  await expect(dialog.getByText('Comment is required')).toBeHidden();
+  await dialog.getByRole('button', { name: 'Send' }).click();
+  await expect(dialog.getByRole('status')).toContainText('has been sent');
+  expect(api.requests).toHaveLength(1);
+});
+
+test('returns the focus to the menu button on mobile', async ({ page }) => {
+  await mockHelpApi(page);
+  await page.goto('/home');
+  const dialog = await openHelp(page);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
 });
 
 test('keeps the message after a server or network error and retries', async ({ page }) => {
@@ -132,6 +148,8 @@ test('keeps the message after a server or network error and retries', async ({ p
     'Could not send your message. Please try again later.',
   );
   await expect(dialog.getByLabel('Comment')).toHaveValue(/board does not open/);
+  // Sending disabled the focused button; the keyboard user must not end up outside the dialog.
+  await expect(send).toBeFocused();
   await page.screenshot({ path: 'test-results/help-error.png' });
 
   api.error = null;

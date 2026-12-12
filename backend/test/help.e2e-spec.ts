@@ -157,6 +157,12 @@ describe('HelpController (e2e)', () => {
     expect(mail.state.messages).toEqual([]);
   });
 
+  it('explains an invalid email in words fit for the form', async () => {
+    const response = await send({ ...body, email: 'user@mail-.com' }).expect(400);
+
+    expect(response.body).toMatchObject({ message: ['Please enter a valid email address'] });
+  });
+
   it('answers 503 when the mail server refuses the message', async () => {
     mail.state.rejectRecipients = true;
 

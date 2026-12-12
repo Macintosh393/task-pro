@@ -6,7 +6,9 @@ import type { EnvironmentVariables } from '../config/environment-variables.js';
 import type { CreateHelpRequestDto } from './dto/create-help-request.dto.js';
 
 /** The user waits for the delivery, so an unreachable mail server must fail in seconds, not minutes. */
-const SMTP_TIMEOUT_MS = 10_000;
+const CONNECTION_TIMEOUT_MS = 10_000;
+/** Longer: giving up while the server still checks an accepted message would make the user send it twice. */
+const RESPONSE_TIMEOUT_MS = 30_000;
 
 @Injectable()
 export class HelpService {
@@ -34,10 +36,9 @@ export class HelpService {
       // Never send the password in clear text if the server does not offer STARTTLS.
       requireTLS: !secure && Boolean(user),
       auth: user ? { user, pass: this.config.get('SMTP_PASSWORD', { infer: true }) } : undefined,
-      dnsTimeout: SMTP_TIMEOUT_MS,
-      connectionTimeout: SMTP_TIMEOUT_MS,
-      greetingTimeout: SMTP_TIMEOUT_MS,
-      socketTimeout: SMTP_TIMEOUT_MS,
+      // Covers the DNS lookup, the connection and the greeting together.
+      connectionTimeout: CONNECTION_TIMEOUT_MS,
+      socketTimeout: RESPONSE_TIMEOUT_MS,
     });
 
     try {

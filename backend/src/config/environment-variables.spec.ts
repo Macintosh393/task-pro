@@ -42,6 +42,7 @@ describe('environment variables', () => {
     ['SMTP_FROM', { SMTP_FROM: 'TaskPro' }],
     ['SUPPORT_EMAIL', { SUPPORT_EMAIL: '' }],
     ['SMTP_PORT', { SMTP_PORT: 'smtp' }],
+    ['SMTP_USER', { SMTP_PASSWORD: 'mailer-password' }],
     ['SMTP_PASSWORD', { SMTP_USER: 'mailer' }],
     ['SMTP_PASSWORD', { SMTP_USER: 'mailer', SMTP_PASSWORD: '' }],
   ])('refuses to start with an incomplete email setup: %s %j', (name, override) => {

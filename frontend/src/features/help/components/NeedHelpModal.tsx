@@ -7,6 +7,7 @@ import { helpRequestSchema } from '../validation/help-request.schema';
 
 export function NeedHelpModal({ onClose }: { onClose: () => void }) {
   const emailRef = useRef<HTMLInputElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -33,6 +34,11 @@ export function NeedHelpModal({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (sent) doneRef.current?.focus();
   }, [sent]);
+
+  // Sending disables the focused control, which drops focus to the page behind the dialog.
+  useEffect(() => {
+    if (serverError && !isSubmitting) sendRef.current?.focus();
+  }, [serverError, isSubmitting]);
 
   return (
     <Modal
@@ -122,7 +128,7 @@ export function NeedHelpModal({ onClose }: { onClose: () => void }) {
               </FormField>
             )}
           </form.Field>
-          <Button type="submit" fullWidth loading={isSubmitting} className="mt-2.5">
+          <Button ref={sendRef} type="submit" fullWidth loading={isSubmitting} className="mt-2.5">
             Send
           </Button>
         </form>

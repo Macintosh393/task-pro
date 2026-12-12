@@ -74,6 +74,19 @@ it.each([
   expect(api.sendHelpRequest).not.toHaveBeenCalled();
 });
 
+it('counts the comment length in characters, like the server, so emoji count once', async () => {
+  vi.mocked(api.sendHelpRequest).mockResolvedValue();
+  renderModal();
+  type(email(), 'user@example.com');
+  type(comment(), '😀'.repeat(2001));
+  await submit();
+  expect(dom.host.textContent).toContain('Comment must be at most 2000 characters');
+  expect(api.sendHelpRequest).not.toHaveBeenCalled();
+  type(comment(), '😀'.repeat(2000));
+  await submit();
+  expect(api.sendHelpRequest).toHaveBeenCalledOnce();
+});
+
 it('does not complain about an email that is still being typed', () => {
   renderModal();
   type(email(), 'user');

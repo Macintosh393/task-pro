@@ -9,7 +9,8 @@ export const HELP_COMMENT_MAX_LENGTH = 2000;
 export class CreateHelpRequestDto {
   @ApiProperty({ example: 'user@example.com', maxLength: 255, description: 'Where support should reply' })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
-  @IsEmail()
+  // Shown in the form as is: the browser check lets a few invalid addresses through.
+  @IsEmail({}, { message: 'Please enter a valid email address' })
   @MaxCodePoints(255)
   email: string;
 

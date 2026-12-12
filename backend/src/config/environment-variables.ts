@@ -72,6 +72,9 @@ export class EnvironmentVariables {
   @Max(65535)
   SMTP_PORT: number = 587;
 
+  @ValidateIf((env: EnvironmentVariables) => usesSmtp(env) && Boolean(env.SMTP_PASSWORD))
+  @IsString()
+  @IsNotEmpty()
   SMTP_USER?: string;
 
   @ValidateIf((env: EnvironmentVariables) => usesSmtp(env) && Boolean(env.SMTP_USER))
