@@ -256,6 +256,42 @@ for (const [theme, width] of [
   });
 }
 
+test('moves the deadline bell to the new UTC day without reloading', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-12T23:55:00Z') });
+  await mockColumnsApi(page, ['Work']);
+  await page.route(`**/api/boards/${boardId}/columns/${columnId(1)}/cards`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'first',
+          title: 'First',
+          description: 'Due December 12',
+          priority: 'none',
+          deadline: '2026-12-12',
+        },
+        {
+          id: 'second',
+          title: 'Second',
+          description: 'Due December 13',
+          priority: 'none',
+          deadline: '2026-12-13',
+        },
+      ],
+    }),
+  );
+  await openBoard(page);
+  const first = page
+    .getByRole('article')
+    .filter({ has: page.getByRole('heading', { name: 'First' }) });
+  const second = page
+    .getByRole('article')
+    .filter({ has: page.getByRole('heading', { name: 'Second' }) });
+  await expect(first.getByRole('img', { name: 'Due today' })).toBeVisible();
+  await page.clock.fastForward(5 * 60 * 1000);
+  await expect(first.getByRole('img', { name: 'Due today' })).toHaveCount(0);
+  await expect(second.getByRole('img', { name: 'Due today' })).toBeVisible();
+});
+
 test('column API errors keep the form and its value', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await mockColumnsApi(page, ['To Do']);

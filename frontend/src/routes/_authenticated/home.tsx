@@ -3,6 +3,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { EditProfileModal } from '../../features/auth/components/EditProfileModal';
 import { useAuth } from '../../features/auth';
+import { useUtcToday } from '../../features/cards/hooks/use-utc-today';
 import { cardsQueryOptions } from '../../features/cards/queries/card-queries';
 import {
   boardIdSchema,
@@ -31,6 +32,7 @@ const homeRoute = getRouteApi('/_authenticated/home');
 
 export function HomePage() {
   const { user, logout } = useAuth();
+  const today = useUtcToday();
   const userId = user?.id ?? '';
   const { boardId } = homeRoute.useSearch();
   const navigate = useNavigate();
@@ -107,7 +109,6 @@ export function HomePage() {
     if (!validBoardId || (boardQuery.isError && isBoardNotFound(boardQuery.error))) {
       activeBoard = { status: 'not-found', onBack: openWorkspace };
     } else if (boardQuery.data) {
-      const today = new Date().toISOString().slice(0, 10);
       const columns: WorkspaceColumnsState = columnsQuery.data
         ? {
             status: 'ready',
