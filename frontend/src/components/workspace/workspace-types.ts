@@ -1,4 +1,5 @@
 import type { BoardBackground, BoardIcon } from '../ui';
+import type { Card } from '../../features/cards/queries/card-queries';
 
 export interface WorkspaceUser {
   username: string;
@@ -18,9 +19,15 @@ export interface WorkspaceBoard {
 
 export type WorkspaceBoardsStatus = 'loading' | 'ready' | 'error';
 
+type WorkspaceCardsState =
+  | { status: 'loading' }
+  | { status: 'error'; onRetry: () => void }
+  | { status: 'ready'; cards: readonly Card[]; today: string };
+
 export interface WorkspaceColumn {
   id: string;
   title: string;
+  cards?: WorkspaceCardsState;
   /** A delete request for this column is in flight. */
   deleting?: boolean;
   /** Why the last delete of this column failed; the column stays on the board. */

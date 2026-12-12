@@ -66,6 +66,9 @@ async function mockColumnsApi(page: Page, titles: string[] = []) {
   await page.route('**/api/auth/refresh', (route) => route.fulfill({ status: 401, json: {} }));
   await page.route('**/api/boards', (route) => route.fulfill({ status: 200, json: [board] }));
   await page.route('**/api/boards/*', (route) => route.fulfill({ status: 200, json: board }));
+  await page.route('**/api/boards/*/columns/*/cards', (route) =>
+    route.fulfill({ status: 200, json: [] }),
+  );
   await page.route('**/api/boards/*/columns', async (route: Route) => {
     const request = route.request();
     if (request.method() === 'POST') {
@@ -181,6 +184,78 @@ test('an empty board shows only Add another column', async ({ page }) => {
   await expect(page.getByRole('list', { name: 'Columns' })).toBeHidden();
 });
 
+for (const [theme, width] of [
+  ['dark', 375],
+  ['light', 768],
+  ['violet', 1440],
+] as const) {
+  test(`loads cards in order and after reload in ${theme} at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await page.clock.setFixedTime(new Date('2026-12-12T23:30:00Z'));
+    await mockColumnsApi(page, ['Work', 'Empty']);
+    const cards = [
+      {
+        id: 'older',
+        title: 'First card',
+        description: 'Long description '.repeat(40).trim(),
+        priority: 'low',
+        deadline: '2026-12-11',
+      },
+      {
+        id: 'today',
+        title: 'Second card',
+        description: 'Due today in UTC',
+        priority: 'high',
+        deadline: '2026-12-12',
+      },
+      {
+        id: 'next',
+        title: 'Third card',
+        description: 'Due tomorrow in UTC',
+        priority: 'none',
+        deadline: '2026-12-13',
+      },
+    ];
+    const cardsPath = `**/api/boards/${boardId}/columns/${columnId(1)}/cards`;
+    await page.route(cardsPath, (route) => route.fulfill({ status: 200, json: cards }));
+
+    await page.goto(`/home?boardId=${boardId}`);
+    await page.getByRole('button', { name: 'Theme', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: new RegExp(`^${theme}$`, 'i') }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const work = page
+      .locator('.workspace-column')
+      .filter({ has: page.getByRole('heading', { name: 'Work' }) });
+    const empty = page
+      .locator('.workspace-column')
+      .filter({ has: page.getByRole('heading', { name: 'Empty' }) });
+    await expect(work.getByRole('article').getByRole('heading')).toHaveText(
+      cards.map((card) => card.title),
+    );
+    await expect(empty.locator('.workspace-column__cards')).toBeHidden();
+    await expect(
+      work.getByRole('article').nth(1).getByRole('img', { name: 'Due today' }),
+    ).toBeVisible();
+    await expect(work.getByRole('img', { name: 'Due today' })).toHaveCount(1);
+    await expect(work.getByRole('article').first().locator('p')).toHaveText(cards[0].description);
+    expect(
+      await work
+        .getByRole('article')
+        .first()
+        .evaluate((card) => card.scrollWidth),
+    ).toBeLessThanOrEqual(335);
+
+    const reloaded = page.waitForResponse((response) =>
+      response.url().endsWith(`/${columnId(1)}/cards`),
+    );
+    await page.reload();
+    await reloaded;
+    await expect(work.getByRole('article').getByRole('heading')).toHaveText(
+      cards.map((card) => card.title),
+    );
+  });
+}
+
 test('column API errors keep the form and its value', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await mockColumnsApi(page, ['To Do']);
@@ -288,6 +363,9 @@ const secondBoard = { ...board, id: secondBoardId, title: 'Second board' };
  * the server-side change itself happens right away, as with a slow network.
  */
 async function mockTwoBoardsApi(page: Page) {
+  await page.route('**/api/boards/*/columns/*/cards', (route) =>
+    route.fulfill({ status: 200, json: [] }),
+  );
   const columns: Column[] = [
     { id: columnId(1), boardId, title: 'A column', position: 0, createdAt: now, updatedAt: now },
     {
