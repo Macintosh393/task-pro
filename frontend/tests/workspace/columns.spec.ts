@@ -786,17 +786,20 @@ test('each column scrolls its cards while its header and Add another card stay',
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 });
   await mockColumnsApi(page, ['To Do', 'Done']);
+  await page.route(`**/api/boards/${boardId}/columns/${columnId(1)}/cards`, (route) =>
+    route.fulfill({
+      json: Array.from({ length: 12 }, (_, index) => ({
+        id: String(index),
+        title: `Card ${index + 1}`,
+        description: 'Card description',
+        priority: 'none',
+        deadline: '2026-12-12',
+      })),
+    }),
+  );
   await openBoard(page);
   const column = page.locator('.workspace-column').first();
-  // Card rendering arrives with #44; stress the scroll area with test-only DOM content.
-  await column.locator('.workspace-column__cards').evaluate((cards) => {
-    for (let index = 0; index < 12; index += 1) {
-      const card = document.createElement('div');
-      card.textContent = `Stress card ${index}`;
-      card.style.height = '154px';
-      cards.append(card);
-    }
-  });
+  await expect(column.getByRole('article')).toHaveCount(12);
   const header = column.locator('.workspace-column__header');
   const addCard = column.getByRole('button', { name: 'Add another card to To Do' });
   const before = [await header.boundingBox(), await addCard.boundingBox()];
