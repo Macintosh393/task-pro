@@ -3,6 +3,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { EditProfileModal } from '../../features/auth/components/EditProfileModal';
 import { useAuth } from '../../features/auth';
+import { CardFilters, type CardPriorityFilter } from '../../features/cards/components/CardFilters';
 import { useUtcToday } from '../../features/cards/hooks/use-utc-today';
 import { cardsQueryOptions } from '../../features/cards/queries/card-queries';
 import {
@@ -39,6 +40,9 @@ export function HomePage() {
   const queryClient = useQueryClient();
   const [loggingOut, setLoggingOut] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [filterBoardId, setFilterBoardId] = useState(boardId);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [priorityFilter, setPriorityFilter] = useState<CardPriorityFilter>('all');
   const [creating, setCreating] = useState(false);
   // Only the id: the modal always edits the board as it is in the list now, and closes
   // by itself if that board disappears.
@@ -54,6 +58,11 @@ export function HomePage() {
   // through browser history must not reopen a modal the user never confirmed or closed.
   if (addingColumnTo !== null && addingColumnTo !== boardId) setAddingColumnTo(null);
   if (editingColumn !== null && editingColumn.boardId !== boardId) setEditingColumn(null);
+  if (filterBoardId !== boardId) {
+    setFilterBoardId(boardId);
+    setFiltersOpen(false);
+    setPriorityFilter('all');
+  }
 
   const boardsQuery = useQuery({ ...boardsQueryOptions(userId), enabled: Boolean(userId) });
   const validBoardId = boardId !== undefined && boardIdSchema.safeParse(boardId).success;
@@ -119,7 +128,14 @@ export function HomePage() {
                 deleting: columnDeletion.isDeleting(column.id),
                 deleteError: columnDeletion.errorFor(column.id),
                 cards: cardsQuery.data
-                  ? { status: 'ready', cards: cardsQuery.data, today }
+                  ? {
+                      status: 'ready',
+                      cards: cardsQuery.data.filter(
+                        (card) => priorityFilter === 'all' || card.priority === priorityFilter,
+                      ),
+                      today,
+                      filtered: priorityFilter !== 'all',
+                    }
                   : cardsQuery.isError
                     ? { status: 'error', onRetry: () => void cardsQuery.refetch() }
                     : { status: 'loading' },
@@ -186,6 +202,7 @@ export function HomePage() {
         onDeleteColumn={(column) => {
           if (validBoardId) void columnDeletion.remove(column.id);
         }}
+        onOpenFilters={() => setFiltersOpen(true)}
         onLogout={handleLogout}
         logoutPending={loggingOut}
         onEditProfile={() => setEditingProfile(true)}
@@ -226,6 +243,13 @@ export function HomePage() {
       )}
       {editingProfile && user && (
         <EditProfileModal user={user} onClose={() => setEditingProfile(false)} />
+      )}
+      {filtersOpen && (
+        <CardFilters
+          value={priorityFilter}
+          onChange={setPriorityFilter}
+          onClose={() => setFiltersOpen(false)}
+        />
       )}
     </>
   );
