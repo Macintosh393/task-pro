@@ -12,12 +12,36 @@ export interface Card {
   deadline: string;
 }
 
+export interface CardColumnScope {
+  userId: string;
+  boardId: string;
+  columnId: string;
+}
+
+export type CreateCardInput = Omit<Card, 'id'>;
+
+function cardsPath(boardId: string, columnId: string) {
+  return `/boards/${encodeURIComponent(boardId)}/columns/${encodeURIComponent(columnId)}/cards`;
+}
+
+export function cardsKey({ userId, boardId, columnId }: CardColumnScope) {
+  return [...columnKeys.list(userId, boardId), columnId, 'cards'] as const;
+}
+
+export async function createCard({ boardId, columnId }: CardColumnScope, input: CreateCardInput) {
+  const response = await apiClient.post<Card>(cardsPath(boardId, columnId), input);
+  return response.data;
+}
+
+export async function deleteCard({ boardId, columnId }: CardColumnScope, cardId: string) {
+  await apiClient.delete(`${cardsPath(boardId, columnId)}/${encodeURIComponent(cardId)}`);
+}
+
 export function cardsQueryOptions(userId: string, boardId: string, columnId: string) {
   return queryOptions({
-    queryKey: [...columnKeys.list(userId, boardId), columnId, 'cards'],
+    queryKey: cardsKey({ userId, boardId, columnId }),
     queryFn: async ({ signal }) => {
-      const path = `/boards/${encodeURIComponent(boardId)}/columns/${encodeURIComponent(columnId)}/cards`;
-      const response = await apiClient.get<Card[]>(path, { signal });
+      const response = await apiClient.get<Card[]>(cardsPath(boardId, columnId), { signal });
       return response.data;
     },
     retry: retryUnlessClientError,

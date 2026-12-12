@@ -46,6 +46,12 @@ describe('Cards API', () => {
       cards.push(saved);
       return saved;
     },
+    delete: (_entity: typeof Card, where: { id: string; columnId: string }) => {
+      const index = cards.findIndex((card) => card.id === where.id && card.columnId === where.columnId);
+      if (index < 0) return { affected: 0 };
+      cards.splice(index, 1);
+      return { affected: 1 };
+    },
     find: (
       _entity: typeof Card,
       options: { where: { column: { id: string; board: { id: string; userId: string } } }; order: object },
@@ -125,5 +131,22 @@ describe('Cards API', () => {
     await server.post(route).auth(otherToken, { type: 'bearer' }).send(payload).expect(404);
     await server.get(`/boards/${randomUUID()}/columns/${columnId}/cards`).auth(token, { type: 'bearer' }).expect(404);
     expect(cards).toHaveLength(1);
+  });
+
+  it('deletes only the requested card for the board owner', async () => {
+    const server = request(app.getHttpServer());
+    const first = await server.post(route).auth(token, { type: 'bearer' }).send(payload).expect(201);
+    const second = await server.post(route).auth(token, { type: 'bearer' }).send(payload).expect(201);
+    const firstPath = `${route}/${first.body.id}`;
+    const secondPath = `${route}/${second.body.id}`;
+    await server.delete(firstPath).expect(401);
+    await server.delete(firstPath).auth(otherToken, { type: 'bearer' }).expect(404);
+    await server.delete(`${route}/invalid`).auth(token, { type: 'bearer' }).expect(400);
+    await server.get(route).auth(token, { type: 'bearer' }).expect(200, [first.body, second.body]);
+    await server.delete(firstPath).auth(token, { type: 'bearer' }).expect(204, '');
+    await server.delete(firstPath).auth(token, { type: 'bearer' }).expect(404);
+    await server.get(route).auth(token, { type: 'bearer' }).expect(200, [second.body]);
+    await server.delete(secondPath).auth(token, { type: 'bearer' }).expect(204, '');
+    await server.get(route).auth(token, { type: 'bearer' }).expect(200, []);
   });
 });

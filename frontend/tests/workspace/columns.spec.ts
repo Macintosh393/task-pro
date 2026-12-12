@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import type { Card } from '../../src/features/cards/queries/card-queries';
 
 const user = {
   id: 'test-user',
@@ -290,6 +291,188 @@ test('moves the deadline bell to the new UTC day without reloading', async ({ pa
   await page.clock.fastForward(5 * 60 * 1000);
   await expect(first.getByRole('img', { name: 'Due today' })).toHaveCount(0);
   await expect(second.getByRole('img', { name: 'Due today' })).toBeVisible();
+});
+
+async function mockCardActions(page: Page, initialCards: Card[] = [], column = 1) {
+  const cards = [...initialCards];
+  const state = {
+    reads: 0,
+    creates: 0,
+    failCreate: false,
+    failDelete: false,
+    holdCreate: Promise.resolve(),
+  };
+  const path = `**/api/boards/${boardId}/columns/${columnId(column)}/cards`;
+  await page.route(path, async (route) => {
+    if (route.request().method() === 'POST') {
+      state.creates += 1;
+      await state.holdCreate;
+      if (state.failCreate) return route.fulfill({ status: 500, json: {} });
+      const created = { ...route.request().postDataJSON(), id: `card-${state.creates}` } as Card;
+      cards.push(created);
+      return route.fulfill({ status: 201, json: created });
+    }
+    state.reads += 1;
+    return route.fulfill({ json: cards });
+  });
+  await page.route(`${path}/*`, async (route) => {
+    if (state.failDelete) return route.fulfill({ status: 500, json: {} });
+    const id = route.request().url().split('/').at(-1);
+    const index = cards.findIndex((card) => card.id === id);
+    if (index === -1) return route.fulfill({ status: 404, json: {} });
+    cards.splice(index, 1);
+    return route.fulfill({ status: 204 });
+  });
+  return state;
+}
+
+const actionCards: Card[] = [
+  { id: 'one', title: 'First card', description: 'First', priority: 'low', deadline: '2026-12-12' },
+  {
+    id: 'two',
+    title: 'Second card',
+    description: 'Second',
+    priority: 'high',
+    deadline: '2026-12-12',
+  },
+  {
+    id: 'three',
+    title: 'Third card',
+    description: 'Third',
+    priority: 'low',
+    deadline: '2026-12-12',
+  },
+];
+
+test('filters by priority locally, handles no matches and restores the original order', async ({
+  page,
+}) => {
+  await mockColumnsApi(page, ['Work']);
+  const state = await mockCardActions(page, actionCards);
+  await openBoard(page);
+  const titles = page.getByRole('article').getByRole('heading');
+  await expect(titles).toHaveText(actionCards.map((card) => card.title));
+  const choose = async (name: string) => {
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
+    await page.getByRole('radio', { name, exact: true }).check();
+    await page.keyboard.press('Escape');
+  };
+  const initialReads = state.reads;
+  await choose('Low');
+  await expect(titles).toHaveText(['First card', 'Third card']);
+  await choose('Medium');
+  await expect(page.getByText('No cards match this priority.')).toBeVisible();
+  await expect(titles).toHaveCount(0);
+  await choose('Show all');
+  await expect(titles).toHaveText(actionCards.map((card) => card.title));
+  expect(state.reads).toBe(initialReads);
+});
+
+test('keeps a card after a failed delete and persists successful deletes including the last card', async ({
+  page,
+}) => {
+  await mockColumnsApi(page, ['Work']);
+  const state = await mockCardActions(page, actionCards.slice(0, 2));
+  state.failDelete = true;
+  await openBoard(page);
+  const firstDelete = page.getByRole('button', { name: 'Delete card First card' });
+  await firstDelete.click();
+  await expect(page.getByText('Could not delete this card. Try again.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'First card' })).toBeVisible();
+  state.failDelete = false;
+  await firstDelete.click();
+  await expect(page.getByRole('article').getByRole('heading')).toHaveText(['Second card']);
+  await page.reload();
+  await expect(page.getByRole('article').getByRole('heading')).toHaveText(['Second card']);
+  await page.getByRole('button', { name: 'Delete card Second card' }).click();
+  await expect(page.getByRole('article')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Add another card to Work' })).toBeVisible();
+  await expect(page.locator('.workspace-column__cards')).toBeHidden();
+});
+
+for (const [theme, width] of [
+  ['dark', 375],
+  ['light', 768],
+  ['violet', 1440],
+] as const) {
+  test(`adds a card to the selected column in ${theme} at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await page.clock.setFixedTime(new Date('2026-12-12T18:00:00Z'));
+    await mockColumnsApi(page, ['Empty', 'Work']);
+    await mockCardActions(page, actionCards.slice(0, 1), 2);
+    await openBoard(page);
+    await page.getByRole('button', { name: 'Theme', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: new RegExp(`^${theme}$`, 'i') }).click();
+    const trigger = page.getByRole('button', { name: 'Add another card to Work' });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Add card' });
+    await expect(dialog.getByRole('textbox', { name: 'Title' })).toBeFocused();
+    await expect(dialog.getByRole('radio', { name: 'Without priority' })).toBeChecked();
+    await expect(dialog.getByLabel('Deadline')).toHaveValue('2026-12-12');
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await dialog.getByRole('textbox', { name: 'Title' }).fill('New card');
+    await dialog.getByRole('textbox', { name: 'Description' }).fill('Work details');
+    await dialog.getByRole('radio', { name: 'High' }).check();
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    const work = page
+      .locator('.workspace-column')
+      .filter({ has: page.getByRole('heading', { name: 'Work' }) });
+    await expect(work.getByRole('article').getByRole('heading')).toHaveText([
+      'First card',
+      'New card',
+    ]);
+    await expect(work.getByRole('article').last().getByText('High')).toBeVisible();
+    await expect(page.getByRole('article')).toHaveCount(2);
+  });
+}
+
+test('preserves an Add card draft on validation and API failures and blocks repeat submission', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-12T18:00:00Z'));
+  await mockColumnsApi(page, ['Work']);
+  const state = await mockCardActions(page);
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Add another card to Work' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add card' });
+  const title = dialog.getByRole('textbox', { name: 'Title' });
+  const description = dialog.getByRole('textbox', { name: 'Description' });
+  const date = dialog.getByLabel('Deadline');
+  const add = dialog.getByRole('button', { name: 'Add', exact: true });
+  await add.click();
+  await expect(dialog.getByText('Enter a description.')).toBeVisible();
+  await title.fill('Draft');
+  await description.fill('Keep my text');
+  await date.fill('2026-12-11');
+  await add.click();
+  await expect(dialog.getByText('Choose today or a later date.')).toBeVisible();
+  expect(state.creates).toBe(0);
+  await date.fill('2026-12-13');
+  state.failCreate = true;
+  await add.click();
+  await expect(dialog.getByText('Could not create this card. Try again.')).toBeVisible();
+  await expect(title).toHaveValue('Draft');
+  await expect(description).toHaveValue('Keep my text');
+  await expect(date).toHaveValue('2026-12-13');
+  state.failCreate = false;
+  let finishCreate = () => {};
+  state.holdCreate = new Promise<void>((resolve) => {
+    finishCreate = resolve;
+  });
+  await add.click();
+  await expect(add).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Enter');
+  finishCreate();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Draft' })).toBeVisible();
+  expect(state.creates).toBe(2);
 });
 
 test('column API errors keep the form and its value', async ({ page }) => {

@@ -1,5 +1,5 @@
 import type { BoardBackground, BoardIcon } from '../ui';
-import type { Card } from '../../features/cards/queries/card-queries';
+import type { Card, CardColumnScope } from '../../features/cards/queries/card-queries';
 
 export interface WorkspaceUser {
   username: string;
@@ -22,7 +22,13 @@ export type WorkspaceBoardsStatus = 'loading' | 'ready' | 'error';
 type WorkspaceCardsState =
   | { status: 'loading' }
   | { status: 'error'; onRetry: () => void }
-  | { status: 'ready'; cards: readonly Card[]; today: string };
+  | {
+      status: 'ready';
+      cards: readonly Card[];
+      today: string;
+      scope: CardColumnScope;
+      filtered: boolean;
+    };
 
 export interface WorkspaceColumn {
   id: string;
@@ -40,7 +46,6 @@ export type WorkspaceColumnsState =
   | { status: 'error'; onRetry: () => void }
   | { status: 'ready'; columns: readonly WorkspaceColumn[] };
 
-/** Board-area actions; Add another card (#89) is wired later. */
 export interface WorkspaceBoardActions {
   onCreateBoard?: () => void;
   onAddColumn?: () => void;
