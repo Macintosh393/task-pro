@@ -47,6 +47,14 @@ export class CardsService {
     return cards;
   }
 
+  async remove(userId: string, boardId: string, columnId: string, cardId: string): Promise<void> {
+    await this.dataSource.transaction('READ COMMITTED', async (manager) => {
+      const column = await this.findOwnedColumn(manager, userId, boardId, columnId, true);
+      const result = await manager.delete(Card, { id: cardId, columnId: column.id });
+      if (!result.affected) throw new NotFoundException('Card not found');
+    });
+  }
+
   private async findOwnedColumn(
     manager: EntityManager,
     userId: string,

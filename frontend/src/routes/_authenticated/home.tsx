@@ -137,6 +137,7 @@ export function HomePage() {
                         (card) => priorityFilter === 'all' || card.priority === priorityFilter,
                       ),
                       today,
+                      scope: { userId, boardId: openBoardId, columnId: column.id },
                       filtered: priorityFilter !== 'all',
                     }
                   : cardsQuery.isError

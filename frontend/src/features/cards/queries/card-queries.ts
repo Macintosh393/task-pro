@@ -33,6 +33,10 @@ export async function createCard({ boardId, columnId }: CardColumnScope, input: 
   return response.data;
 }
 
+export async function deleteCard({ boardId, columnId }: CardColumnScope, cardId: string) {
+  await apiClient.delete(`${cardsPath(boardId, columnId)}/${encodeURIComponent(cardId)}`);
+}
+
 export function cardsQueryOptions(userId: string, boardId: string, columnId: string) {
   return queryOptions({
     queryKey: cardsKey({ userId, boardId, columnId }),

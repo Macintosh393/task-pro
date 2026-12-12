@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiCookieAuth,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiUnauthorizedResponse,
@@ -17,7 +18,7 @@ import { Card } from './entities/card.entity.js';
 @ApiBearerAuth()
 @ApiCookieAuth('accessToken')
 @ApiUnauthorizedResponse({ description: 'Authentication is required' })
-@ApiNotFoundResponse({ description: 'Column was not found on a board owned by the current user' })
+@ApiNotFoundResponse({ description: 'Card or column was not found on a board owned by the current user' })
 @ApiBadRequestResponse({ description: 'Invalid UUID or request body' })
 @Controller('boards/:boardId/columns/:columnId/cards')
 export class CardsController {
@@ -42,5 +43,17 @@ export class CardsController {
     @Param('columnId', ParseUUIDPipe) columnId: string,
   ): Promise<Card[]> {
     return this.cardsService.findAll(userId, boardId, columnId);
+  }
+
+  @Delete(':cardId')
+  @HttpCode(204)
+  @ApiNoContentResponse({ description: 'Card deleted' })
+  async remove(
+    @CurrentUser('sub') userId: string,
+    @Param('boardId', ParseUUIDPipe) boardId: string,
+    @Param('columnId', ParseUUIDPipe) columnId: string,
+    @Param('cardId', ParseUUIDPipe) cardId: string,
+  ): Promise<void> {
+    await this.cardsService.remove(userId, boardId, columnId, cardId);
   }
 }

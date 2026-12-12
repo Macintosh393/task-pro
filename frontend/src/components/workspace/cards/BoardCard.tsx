@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Icon, type Priority } from '../../ui';
 
 const priorityStyles = {
@@ -13,9 +14,17 @@ type BoardCardProps = {
   priority: Priority;
   deadline: string;
   today: string;
+  deleteAction?: ReactNode;
 };
 
-export function BoardCard({ title, description, priority, deadline, today }: BoardCardProps) {
+export function BoardCard({
+  title,
+  description,
+  priority,
+  deadline,
+  today,
+  deleteAction,
+}: BoardCardProps) {
   const { label, color } = priorityStyles[priority];
   const [year, month, day] = deadline.split('-');
 
@@ -23,7 +32,10 @@ export function BoardCard({ title, description, priority, deadline, today }: Boa
     <article className="relative w-full min-w-0 overflow-hidden rounded-lg bg-surface-card pt-3.5 pr-5 pb-3.5 pl-6 text-primary">
       <div aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${color}`} />
 
-      <h3 className="truncate text-sm leading-[21px] font-semibold tracking-[-0.28px]" title={title}>
+      <h3
+        className="truncate text-sm leading-[21px] font-semibold tracking-[-0.28px]"
+        title={title}
+      >
         {title}
       </h3>
       <p
@@ -45,12 +57,14 @@ export function BoardCard({ title, description, priority, deadline, today }: Boa
           <div className="flex flex-col gap-1">
             <dt className="text-[8px] leading-3 tracking-[-0.16px] text-control-muted">Deadline</dt>
             <dd className="text-[10px] leading-[15px] tracking-[-0.2px]">
-              <time dateTime={deadline}>{day}/{month}/{year}</time>
+              <time dateTime={deadline}>
+                {day}/{month}/{year}
+              </time>
             </dd>
           </div>
         </dl>
 
-        <div className="ml-auto flex shrink-0 items-center gap-2 text-text-caption">
+        <div className="ml-auto flex shrink-0 items-start gap-2 text-text-caption">
           {deadline === today && (
             <Icon
               name="bell"
@@ -61,7 +75,7 @@ export function BoardCard({ title, description, priority, deadline, today }: Boa
           )}
           <Icon name="move" size={16} />
           <Icon name="edit" size={16} />
-          <Icon name="trash" size={16} />
+          {deleteAction ?? <Icon name="trash" size={16} />}
         </div>
       </div>
     </article>
