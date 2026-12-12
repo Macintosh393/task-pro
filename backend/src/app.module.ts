@@ -8,6 +8,7 @@ import { UsersModule } from './users/users.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { BoardsModule } from './boards/boards.module.js';
 import { ColumnsModule } from './columns/columns.module.js';
+import { HelpModule } from './help/help.module.js';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { ColumnsModule } from './columns/columns.module.js';
     AuthModule,
     BoardsModule,
     ColumnsModule,
+    HelpModule,
   ],
   controllers: [AppController],
   providers: [AppService],

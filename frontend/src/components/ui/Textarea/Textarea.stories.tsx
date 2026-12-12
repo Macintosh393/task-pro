@@ -34,6 +34,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
+export const Subtle: Story = { args: { variant: 'subtle', defaultValue: 'Subtle value' } };
+export const SubtleDisabled: Story = {
+  args: { variant: 'subtle', disabled: true, defaultValue: 'Subtle value' },
+};
 export const Disabled: Story = { args: { disabled: true, defaultValue: 'Preserved value' } };
 export const Error: Story = {
   render: (args) => (
@@ -63,3 +67,4 @@ export const Controlled: Story = {
     );
   },
 };
+export const SubtleError: Story = { ...Error, args: { variant: 'subtle' } };

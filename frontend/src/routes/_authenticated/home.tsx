@@ -18,6 +18,7 @@ import {
   EditColumnModal,
   useColumnDeletion,
 } from '../../features/columns';
+import { NeedHelpModal } from '../../features/help';
 import { WorkspaceView } from '../../components/workspace/WorkspaceView';
 import type {
   WorkspaceActiveBoard,
@@ -36,6 +37,7 @@ export function HomePage() {
   const queryClient = useQueryClient();
   const [loggingOut, setLoggingOut] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   // Only the id: the modal always edits the board as it is in the list now, and closes
   // by itself if that board disappears.
@@ -168,6 +170,7 @@ export function HomePage() {
         onDeleteColumn={(column) => {
           if (validBoardId) void columnDeletion.remove(column.id);
         }}
+        onOpenHelp={() => setHelpOpen(true)}
         onLogout={handleLogout}
         logoutPending={loggingOut}
         onEditProfile={() => setEditingProfile(true)}
@@ -209,6 +212,7 @@ export function HomePage() {
       {editingProfile && user && (
         <EditProfileModal user={user} onClose={() => setEditingProfile(false)} />
       )}
+      {helpOpen && <NeedHelpModal onClose={() => setHelpOpen(false)} />}
     </>
   );
 }

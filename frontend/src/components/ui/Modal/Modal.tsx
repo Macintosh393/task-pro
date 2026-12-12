@@ -60,6 +60,14 @@ export function Modal({
         event.preventDefault();
         if (!closeDisabled) onClose();
       }}
+      onClose={(event) => {
+        // Browsers let a repeated Escape close the dialog without a cancelable event.
+        // `open` stays the source of truth: reopen while closing is disabled, else tell the parent.
+        const dialog = event.currentTarget;
+        if (event.target !== dialog || !open || dialog.open) return;
+        if (closeDisabled) dialog.showModal();
+        else onClose();
+      }}
       onKeyDown={(event) => {
         if (event.key !== 'Tab' || event.defaultPrevented) return;
         const dialog = event.currentTarget;

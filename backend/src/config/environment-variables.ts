@@ -1,4 +1,15 @@
-import { IsEnum, IsInt, IsNotEmpty, IsNumber, IsString, Max, Min, validateSync } from 'class-validator';
+import {
+  IsEmail,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsString,
+  Max,
+  Min,
+  ValidateIf,
+  validateSync,
+} from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 
 enum NodeEnvironment {
@@ -6,6 +17,8 @@ enum NodeEnvironment {
   Production = 'production',
   Test = 'test',
 }
+
+const usesSmtp = (env: EnvironmentVariables) => Boolean(env.SMTP_HOST);
 
 export class EnvironmentVariables {
   @IsNumber()
@@ -48,6 +61,31 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(1)
   REFRESH_TOKEN_TTL_DAYS: number;
+
+  // Email is optional: without SMTP_HOST the application starts and Need help answers 503.
+  // With it, an incomplete setup must fail at startup rather than on the first message.
+  SMTP_HOST?: string;
+
+  @ValidateIf(usesSmtp)
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  SMTP_PORT: number = 587;
+
+  SMTP_USER?: string;
+
+  @ValidateIf((env: EnvironmentVariables) => usesSmtp(env) && Boolean(env.SMTP_USER))
+  @IsString()
+  @IsNotEmpty()
+  SMTP_PASSWORD?: string;
+
+  @ValidateIf(usesSmtp)
+  @IsEmail({ allow_display_name: true })
+  SMTP_FROM?: string;
+
+  @ValidateIf(usesSmtp)
+  @IsEmail()
+  SUPPORT_EMAIL?: string;
 }
 
 export function validate(config: Record<string, unknown>) {

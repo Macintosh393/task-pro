@@ -17,6 +17,8 @@ Bootstrap створює `/opt/taskpro/.env` з правами `0600` і так�
 - Окремі випадкові `POSTGRES_PASSWORD`, `POSTGRES_ADMIN_PASSWORD`, `JWT_SECRET`.
 - `ACCESS_TOKEN_TTL_MINUTES=15`, `REFRESH_TOKEN_TTL_DAYS=1`.
 
+Пошта для Need help необов'язкова. Щоб увімкнути її, додайте в цей файл вручну `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` і `SUPPORT_EMAIL` ([опис змінних](../../backend/README.md#need-help)); значення з `$` або пробілами беріть в одинарні лапки. Без `SMTP_HOST` застосунок працює, а форма показує помилку надсилання.
+
 SSM document приймає `CommitSha` і `ReleaseChecksum`, перевіряє їхній формат і викликає встановлений bootstrap launcher. Launcher завантажує архів тільки з фіксованого bucket/prefix, звіряє SHA-256, розпаковує в `/opt/taskpro/releases/<CommitSha>` і викликає `deploy.sh`.
 
 Deploy виконує міграції, чекає здорового API і запускає proxy. Перед наступною міграцією зберігається один локальний dump `/opt/taskpro/backups/before-deploy.sql.gz`; він не захищає від втрати EC2 disk. Після успішного deploy попередні release directories і невикористані TaskPro images видаляються для економії місця. Автоматичного rollback міграцій немає. Невдалий deploy також прибирає завантажені архіви та невикористаний image цього commit; останні логи app зберігаються в `/opt/taskpro/last-deploy-failure.log`. Невеликі конфігураційні файли лишаються, бо контейнери можуть мати bind mounts на них.
