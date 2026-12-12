@@ -3,6 +3,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { EditProfileModal } from '../../features/auth/components/EditProfileModal';
 import { useAuth } from '../../features/auth';
+import { AddCardModal } from '../../features/cards/components/AddCardModal';
 import { CardFilters, type CardPriorityFilter } from '../../features/cards/components/CardFilters';
 import { useUtcToday } from '../../features/cards/hooks/use-utc-today';
 import { cardsQueryOptions } from '../../features/cards/queries/card-queries';
@@ -40,6 +41,7 @@ export function HomePage() {
   const queryClient = useQueryClient();
   const [loggingOut, setLoggingOut] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [addingCard, setAddingCard] = useState<{ boardId: string; columnId: string } | null>(null);
   const [filterBoardId, setFilterBoardId] = useState(boardId);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [priorityFilter, setPriorityFilter] = useState<CardPriorityFilter>('all');
@@ -58,6 +60,7 @@ export function HomePage() {
   // through browser history must not reopen a modal the user never confirmed or closed.
   if (addingColumnTo !== null && addingColumnTo !== boardId) setAddingColumnTo(null);
   if (editingColumn !== null && editingColumn.boardId !== boardId) setEditingColumn(null);
+  if (addingCard !== null && addingCard.boardId !== boardId) setAddingCard(null);
   if (filterBoardId !== boardId) {
     setFilterBoardId(boardId);
     setFiltersOpen(false);
@@ -202,6 +205,9 @@ export function HomePage() {
         onDeleteColumn={(column) => {
           if (validBoardId) void columnDeletion.remove(column.id);
         }}
+        onAddCard={(column) => {
+          if (validBoardId) setAddingCard({ boardId: openBoardId, columnId: column.id });
+        }}
         onOpenFilters={() => setFiltersOpen(true)}
         onLogout={handleLogout}
         logoutPending={loggingOut}
@@ -243,6 +249,14 @@ export function HomePage() {
       )}
       {editingProfile && user && (
         <EditProfileModal user={user} onClose={() => setEditingProfile(false)} />
+      )}
+      {addingCard && addingCard.boardId === openBoardId && (
+        <AddCardModal
+          key={addingCard.columnId}
+          scope={{ userId, ...addingCard }}
+          today={today}
+          onClose={() => setAddingCard((current) => (current === addingCard ? null : current))}
+        />
       )}
       {filtersOpen && (
         <CardFilters

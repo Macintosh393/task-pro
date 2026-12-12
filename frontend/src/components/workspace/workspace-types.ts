@@ -45,7 +45,6 @@ export type WorkspaceColumnsState =
   | { status: 'error'; onRetry: () => void }
   | { status: 'ready'; columns: readonly WorkspaceColumn[] };
 
-/** Board-area actions; Add another card (#89) is wired later. */
 export interface WorkspaceBoardActions {
   onCreateBoard?: () => void;
   onAddColumn?: () => void;
