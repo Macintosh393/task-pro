@@ -111,6 +111,28 @@ it('closes the drawer before asking the container to open the create modal', () 
   expect(dialog.hasAttribute('open')).toBe(false);
 });
 
+it('closes the drawer before asking the container to open the Need help modal', () => {
+  const onOpenHelp = vi.fn();
+  act(() =>
+    dom.root.render(
+      <WorkspaceView
+        user={{ username: 'User', email: 'user@example.test' }}
+        onOpenHelp={onOpenHelp}
+      />,
+    ),
+  );
+  const menu = dom.host.querySelector<HTMLButtonElement>('button[aria-label="Open navigation"]')!;
+  act(() => menu.click());
+  const dialog = dom.host.querySelector('dialog')!;
+  const help = [...dialog.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Need help?',
+  )!;
+  act(() => help.click());
+  expect(onOpenHelp).toHaveBeenCalledOnce();
+  expect(menu.getAttribute('aria-expanded')).toBe('false');
+  expect(dialog.hasAttribute('open')).toBe(false);
+});
+
 it('keeps sidebar selection and board header in sync with controlled data', () => {
   const boards = [
     { id: 'a', title: 'Project office', icon: 'project' as const },

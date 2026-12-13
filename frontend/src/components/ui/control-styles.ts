@@ -11,6 +11,10 @@ export const fieldStyles = [
   focusRing,
 ];
 
+/** Quiet variant of `fieldStyles`; apply on top of it. */
+export const subtleFieldStyles =
+  'bg-transparent px-[17px] text-control-muted shadow-none enabled:not-placeholder-shown:border-control-border enabled:focus:border-field-accent enabled:focus:text-primary enabled:aria-invalid:border-text-error';
+
 export const choiceStyles =
   'relative inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-md has-disabled:cursor-not-allowed has-disabled:opacity-60';
 

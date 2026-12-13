@@ -22,6 +22,7 @@ import {
   EditColumnModal,
   useColumnDeletion,
 } from '../../features/columns';
+import { NeedHelpModal } from '../../features/help';
 import { WorkspaceView } from '../../components/workspace/WorkspaceView';
 import type {
   WorkspaceActiveBoard,
@@ -45,6 +46,7 @@ export function HomePage() {
   const [filterBoardId, setFilterBoardId] = useState(boardId);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [priorityFilter, setPriorityFilter] = useState<CardPriorityFilter>('all');
+  const [helpOpen, setHelpOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   // Only the id: the modal always edits the board as it is in the list now, and closes
   // by itself if that board disappears.
@@ -210,6 +212,7 @@ export function HomePage() {
           if (validBoardId) setAddingCard({ boardId: openBoardId, columnId: column.id });
         }}
         onOpenFilters={() => setFiltersOpen(true)}
+        onOpenHelp={() => setHelpOpen(true)}
         onLogout={handleLogout}
         logoutPending={loggingOut}
         onEditProfile={() => setEditingProfile(true)}
@@ -266,6 +269,7 @@ export function HomePage() {
           onClose={() => setFiltersOpen(false)}
         />
       )}
+      {helpOpen && <NeedHelpModal onClose={() => setHelpOpen(false)} />}
     </>
   );
 }

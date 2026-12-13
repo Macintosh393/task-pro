@@ -63,7 +63,11 @@ export function WorkspaceView({
           }}
           onDeleteBoard={onDeleteBoard}
           onRetryBoards={onRetryBoards}
-          onOpenHelp={onOpenHelp}
+          onOpenHelp={() => {
+            // Like Create, the drawer gives way to the Need help modal.
+            closeNavigation();
+            onOpenHelp();
+          }}
           onLogout={onLogout}
           logoutPending={logoutPending}
         />
