@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import type { Card } from '../../src/features/cards/queries/card-queries';
 
 const user = {
   id: 'test-user',
@@ -290,6 +291,52 @@ test('moves the deadline bell to the new UTC day without reloading', async ({ pa
   await page.clock.fastForward(5 * 60 * 1000);
   await expect(first.getByRole('img', { name: 'Due today' })).toHaveCount(0);
   await expect(second.getByRole('img', { name: 'Due today' })).toBeVisible();
+});
+
+const actionCards: Card[] = [
+  { id: 'one', title: 'First card', description: 'First', priority: 'low', deadline: '2026-12-12' },
+  {
+    id: 'two',
+    title: 'Second card',
+    description: 'Second',
+    priority: 'high',
+    deadline: '2026-12-12',
+  },
+  {
+    id: 'three',
+    title: 'Third card',
+    description: 'Third',
+    priority: 'low',
+    deadline: '2026-12-12',
+  },
+];
+
+test('filters by priority locally, handles no matches and restores the original order', async ({
+  page,
+}) => {
+  await mockColumnsApi(page, ['Work']);
+  let cardReads = 0;
+  await page.route(`**/api/boards/${boardId}/columns/${columnId(1)}/cards`, (route) => {
+    cardReads += 1;
+    return route.fulfill({ json: actionCards });
+  });
+  await openBoard(page);
+  const titles = page.getByRole('article').getByRole('heading');
+  await expect(titles).toHaveText(actionCards.map((card) => card.title));
+  const choose = async (name: string) => {
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
+    await page.getByRole('radio', { name, exact: true }).check();
+    await page.keyboard.press('Escape');
+  };
+  const initialReads = cardReads;
+  await choose('Low');
+  await expect(titles).toHaveText(['First card', 'Third card']);
+  await choose('Medium');
+  await expect(page.getByText('No cards match this priority.')).toBeVisible();
+  await expect(titles).toHaveCount(0);
+  await choose('Show all');
+  await expect(titles).toHaveText(actionCards.map((card) => card.title));
+  expect(cardReads).toBe(initialReads);
 });
 
 test('column API errors keep the form and its value', async ({ page }) => {

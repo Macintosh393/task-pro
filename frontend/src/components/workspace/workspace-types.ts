@@ -22,7 +22,12 @@ export type WorkspaceBoardsStatus = 'loading' | 'ready' | 'error';
 type WorkspaceCardsState =
   | { status: 'loading' }
   | { status: 'error'; onRetry: () => void }
-  | { status: 'ready'; cards: readonly Card[]; today: string };
+  | {
+      status: 'ready';
+      cards: readonly Card[];
+      today: string;
+      filtered: boolean;
+    };
 
 export interface WorkspaceColumn {
   id: string;
