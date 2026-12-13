@@ -299,6 +299,7 @@ async function mockCardActions(page: Page, initialCards: Card[] = [], column = 1
     reads: 0,
     creates: 0,
     failCreate: false,
+    failDelete: false,
     holdCreate: Promise.resolve(),
     holdRead: Promise.resolve(),
   };
@@ -315,6 +316,14 @@ async function mockCardActions(page: Page, initialCards: Card[] = [], column = 1
     state.reads += 1;
     await state.holdRead;
     return route.fulfill({ json: cards });
+  });
+  await page.route(`${path}/*`, async (route) => {
+    if (state.failDelete) return route.fulfill({ status: 500, json: {} });
+    const id = route.request().url().split('/').at(-1);
+    const index = cards.findIndex((card) => card.id === id);
+    if (index === -1) return route.fulfill({ status: 404, json: {} });
+    cards.splice(index, 1);
+    return route.fulfill({ status: 204 });
   });
   return state;
 }
@@ -359,6 +368,29 @@ test('filters by priority locally, handles no matches and restores the original 
   await choose('Show all');
   await expect(titles).toHaveText(actionCards.map((card) => card.title));
   expect(state.reads).toBe(initialReads);
+});
+
+test('keeps a card after a failed delete and persists successful deletes including the last card', async ({
+  page,
+}) => {
+  await mockColumnsApi(page, ['Work']);
+  const state = await mockCardActions(page, actionCards.slice(0, 2));
+  state.failDelete = true;
+  await openBoard(page);
+  const firstDelete = page.getByRole('button', { name: 'Delete card First card' });
+  await firstDelete.click();
+  await expect(page.getByText('Could not delete this card. Try again.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'First card' })).toBeVisible();
+  state.failDelete = false;
+  await firstDelete.click();
+  await expect(page.getByRole('article').getByRole('heading')).toHaveText(['Second card']);
+  await page.reload();
+  await expect(page.getByRole('article').getByRole('heading')).toHaveText(['Second card']);
+  await page.getByRole('button', { name: 'Delete card Second card' }).click();
+  await expect(page.getByRole('article')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Add another card to Work' })).toBeVisible();
+  await expect(page.locator('.workspace-column__cards')).toBeHidden();
 });
 
 for (const [theme, width] of [

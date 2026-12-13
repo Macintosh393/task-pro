@@ -1,5 +1,5 @@
 import type { BoardBackground, BoardIcon } from '../ui';
-import type { Card } from '../../features/cards/queries/card-queries';
+import type { Card, CardColumnScope } from '../../features/cards/queries/card-queries';
 
 export interface WorkspaceUser {
   username: string;
@@ -26,6 +26,7 @@ type WorkspaceCardsState =
       status: 'ready';
       cards: readonly Card[];
       today: string;
+      scope: CardColumnScope;
       filtered: boolean;
     };
 
