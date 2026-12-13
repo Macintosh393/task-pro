@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { EditProfileModal } from '../../features/auth/components/EditProfileModal';
 import { useAuth } from '../../features/auth';
+import { useUtcToday } from '../../features/cards/hooks/use-utc-today';
+import { cardsQueryOptions } from '../../features/cards/queries/card-queries';
 import {
   boardIdSchema,
   boardQueryOptions,
@@ -30,6 +32,7 @@ const homeRoute = getRouteApi('/_authenticated/home');
 
 export function HomePage() {
   const { user, logout } = useAuth();
+  const today = useUtcToday();
   const userId = user?.id ?? '';
   const { boardId } = homeRoute.useSearch();
   const navigate = useNavigate();
@@ -68,6 +71,13 @@ export function HomePage() {
     ...columnsQueryOptions(userId, openBoardId),
     enabled: Boolean(userId) && validBoardId,
   });
+  const boardColumns = boardQuery.data ? (columnsQuery.data ?? []) : [];
+  const cardQueries = useQueries({
+    queries: boardColumns.map((column) => ({
+      ...cardsQueryOptions(userId, openBoardId, column.id),
+      enabled: Boolean(userId) && validBoardId,
+    })),
+  });
   // Deleting needs no confirmation; the column stays until the server confirms the delete.
   const columnDeletion = useColumnDeletion(userId, validBoardId ? boardId : '');
 
@@ -102,11 +112,19 @@ export function HomePage() {
       const columns: WorkspaceColumnsState = columnsQuery.data
         ? {
             status: 'ready',
-            columns: columnsQuery.data.map((column) => ({
-              ...column,
-              deleting: columnDeletion.isDeleting(column.id),
-              deleteError: columnDeletion.errorFor(column.id),
-            })),
+            columns: boardColumns.map((column, index) => {
+              const cardsQuery = cardQueries[index];
+              return {
+                ...column,
+                deleting: columnDeletion.isDeleting(column.id),
+                deleteError: columnDeletion.errorFor(column.id),
+                cards: cardsQuery.data
+                  ? { status: 'ready', cards: cardsQuery.data, today }
+                  : cardsQuery.isError
+                    ? { status: 'error', onRetry: () => void cardsQuery.refetch() }
+                    : { status: 'loading' },
+              };
+            }),
           }
         : columnsQuery.isError
           ? { status: 'error', onRetry: () => void columnsQuery.refetch() }

@@ -1,4 +1,5 @@
 import { Button, IconButton } from '../../ui';
+import { BoardCard } from '../cards/BoardCard';
 import type { WorkspaceColumn as Column } from '../workspace-types';
 
 interface WorkspaceColumnProps {
@@ -11,6 +12,8 @@ interface WorkspaceColumnProps {
 const actionClass = 'size-6 min-h-6';
 
 export function WorkspaceColumn({ column, onEdit, onDelete, onAddCard }: WorkspaceColumnProps) {
+  const cards = column.cards;
+
   return (
     <li className="workspace-column flex max-h-full w-[min(335px,calc(100vw-40px))] shrink-0 flex-col gap-3.5 min-[768px]:w-[334px]">
       <div className="workspace-column__header flex min-h-14 shrink-0 items-center gap-2 rounded-lg bg-surface-column-heading py-2 ps-5 pe-5 text-primary">
@@ -46,8 +49,25 @@ export function WorkspaceColumn({ column, onEdit, onDelete, onAddCard }: Workspa
           {column.deleteError}
         </p>
       )}
-      {/* Own vertical scroll for cards (#44); the scrollbar sits in the gap after the column. */}
-      <div className="workspace-column__cards -me-4 min-h-0 overflow-y-auto overscroll-y-contain pe-1.5[scrollbar-color:var(--text-caption)_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin] empty:hidden" />
+      <div className="workspace-column__cards -me-4 flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-y-contain pe-1.5 [scrollbar-color:var(--text-caption)_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin] empty:hidden [&>article]:shrink-0">
+        {cards?.status === 'loading' && (
+          <p role="status" className="text-sm text-text-description">
+            Loading cards…
+          </p>
+        )}
+        {cards?.status === 'error' && (
+          <div className="flex shrink-0 flex-col items-start gap-2">
+            <p role="alert" className="text-sm text-text-description">
+              Could not load cards for {column.title}.
+            </p>
+            <Button variant="secondary" size="small" onClick={cards.onRetry}>
+              Try again
+            </Button>
+          </div>
+        )}
+        {cards?.status === 'ready' &&
+          cards.cards.map((card) => <BoardCard key={card.id} {...card} today={cards.today} />)}
+      </div>
       <Button
         size="large"
         fullWidth
