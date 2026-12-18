@@ -239,12 +239,18 @@ for (const [theme, width] of [
     ).toBeVisible();
     await expect(work.getByRole('img', { name: 'Due today' })).toHaveCount(1);
     await expect(work.getByRole('article').first().locator('p')).toHaveText(cards[0].description);
-    expect(
-      await work
-        .getByRole('article')
-        .first()
-        .evaluate((card) => card.scrollWidth),
-    ).toBeLessThanOrEqual(335);
+    // Every card keeps the 334×154 source frame (335 wide on mobile, like its column), with
+    // long text and with the bell, and never reaches past its column.
+    const column = (await work.boundingBox())!;
+    for (const card of await work.getByRole('article').all()) {
+      const box = (await card.boundingBox())!;
+      expect(box.width).toBe(column.width);
+      expect(box.height).toBe(154);
+      expect(box.x).toBe(column.x);
+      expect(await card.evaluate((element) => element.scrollWidth)).toBe(column.width);
+    }
+    const list = work.locator('.workspace-column__cards');
+    expect(await list.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 
     const reloaded = page.waitForResponse((response) =>
       response.url().endsWith(`/${columnId(1)}/cards`),
@@ -301,8 +307,23 @@ async function mockCardActions(page: Page, initialCards: Card[] = [], column = 1
     failCreate: false,
     holdCreate: Promise.resolve(),
     holdRead: Promise.resolve(),
+    updates: [] as Partial<Card>[],
+    failUpdate: false,
+    holdUpdate: Promise.resolve(),
+    cards,
   };
   const path = `**/api/boards/${boardId}/columns/${columnId(column)}/cards`;
+  await page.route(`${path}/*`, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const changes = route.request().postDataJSON() as Partial<Card>;
+    state.updates.push(changes);
+    await state.holdUpdate;
+    if (state.failUpdate) return route.fulfill({ status: 500, json: {} });
+    const card = cards.find(({ id }) => route.request().url().endsWith(`/${id}`));
+    if (!card) return route.fulfill({ status: 404, json: { message: 'Card not found' } });
+    Object.assign(card, changes);
+    return route.fulfill({ json: card });
+  });
   await page.route(path, async (route) => {
     if (route.request().method() === 'POST') {
       state.creates += 1;
@@ -380,8 +401,37 @@ for (const [theme, width] of [
     const dialog = page.getByRole('dialog', { name: 'Add card' });
     await expect(dialog.getByRole('textbox', { name: 'Title' })).toBeFocused();
     await expect(dialog.getByRole('radio', { name: 'Without priority' })).toBeChecked();
-    await expect(dialog.getByLabel('Deadline')).toHaveValue('2026-12-12');
-    await expect(dialog.getByLabel('Deadline')).toHaveAttribute('min', '2026-12-12');
+    const deadline = dialog.getByRole('button', { name: /^Deadline/ });
+    await expect(deadline).toHaveText('Today, December 12');
+    // Label colors: 14px swatches on a 24px pitch, the WCAG 2.2 target size.
+    const swatches = dialog.getByRole('radio');
+    const [none, low] = [
+      (await swatches.nth(0).boundingBox())!,
+      (await swatches.nth(1).boundingBox())!,
+    ];
+    expect(low.x - none.x).toBe(24);
+    // The close glyph sits 14px from the top and right edges of the dialog.
+    const box = (await dialog.boundingBox())!;
+    const close = (await dialog
+      .getByRole('button', { name: 'Close dialog' })
+      .locator('svg')
+      .boundingBox())!;
+    expect(box.x + box.width - (close.x + close.width)).toBe(14);
+    expect(close.y - box.y).toBe(14);
+    await deadline.click();
+    const calendar = page.getByRole('dialog', { name: 'Choose a deadline' });
+    await expect(
+      calendar.getByRole('button', { name: 'Saturday, December 12, 2026' }),
+    ).toBeFocused();
+    await expect(
+      calendar.getByRole('button', { name: 'Friday, December 11, 2026' }),
+    ).toBeDisabled();
+    await expect(calendar.getByRole('button', { name: 'Previous month' })).toBeDisabled();
+    // Escape closes the calendar only; the second one closes the dialog.
+    await page.keyboard.press('Escape');
+    await expect(calendar).toBeHidden();
+    await expect(deadline).toBeFocused();
+    await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
     await trigger.click();
@@ -420,7 +470,7 @@ test('preserves an Add card draft on validation and API failures and blocks repe
   const dialog = page.getByRole('dialog', { name: 'Add card' });
   const title = dialog.getByRole('textbox', { name: 'Title' });
   const description = dialog.getByRole('textbox', { name: 'Description' });
-  const date = dialog.getByLabel('Deadline');
+  const date = dialog.getByRole('button', { name: /^Deadline/ });
   const add = dialog.getByRole('button', { name: 'Add', exact: true });
   await add.click();
   await expect(dialog.getByText('Enter a description.')).toBeVisible();
@@ -429,17 +479,17 @@ test('preserves an Add card draft on validation and API failures and blocks repe
   await add.click();
   await expect(dialog.getByText('Enter a title between 1 and 255 characters.')).toBeVisible();
   await title.fill('Draft');
-  await date.fill('2026-12-11');
-  await add.click();
-  await expect(dialog.getByText('Choose today or a later date.')).toBeVisible();
+  await date.click();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(date).toHaveText('Sunday, December 13');
   expect(state.creates).toBe(0);
-  await date.fill('2026-12-13');
   state.failCreate = true;
   await add.click();
   await expect(dialog.getByText('Could not create this card. Try again.')).toBeVisible();
   await expect(title).toHaveValue('Draft');
   await expect(description).toHaveValue('Keep my text');
-  await expect(date).toHaveValue('2026-12-13');
+  await expect(date).toHaveText('Sunday, December 13');
   state.failCreate = false;
   let finishCreate = () => {};
   state.holdCreate = new Promise<void>((resolve) => {
@@ -454,6 +504,197 @@ test('preserves an Add card draft on validation and API failures and blocks repe
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Draft' })).toBeVisible();
   expect(state.creates).toBe(2);
+});
+
+test('a press that starts and ends on the backdrop closes Add card, a calendar first', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date('2026-12-12T18:00:00Z'));
+  await mockColumnsApi(page, ['Work']);
+  await mockCardActions(page);
+  await openBoard(page);
+  const trigger = page.getByRole('button', { name: 'Add another card to Work' });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Add card' });
+  const title = dialog.getByRole('textbox', { name: 'Title' });
+  // Selecting text and releasing the mouse on the backdrop keeps the dialog.
+  await title.fill('Selected text');
+  const field = (await title.boundingBox())!;
+  await page.mouse.move(field.x + 20, field.y + field.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(10, 10);
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  // With the calendar open, the backdrop only closes the calendar.
+  await dialog.getByRole('button', { name: /^Deadline/ }).click();
+  const calendar = page.getByRole('dialog', { name: 'Choose a deadline' });
+  await expect(calendar).toBeVisible();
+  await page.mouse.click(10, 10);
+  await expect(calendar).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(10, 10);
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+for (const [theme, width] of [
+  ['dark', 375],
+  ['light', 768],
+  ['violet', 1440],
+] as const) {
+  test(`edits a card with its current values in ${theme} at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await page.clock.setFixedTime(new Date('2026-12-12T18:00:00Z'));
+    await mockColumnsApi(page, ['Work']);
+    const state = await mockCardActions(page, structuredClone(actionCards));
+    await openBoard(page);
+    await page.getByRole('button', { name: 'Theme', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: new RegExp(`^${theme}$`, 'i') }).click();
+    const card = page
+      .getByRole('article')
+      .filter({ has: page.getByRole('heading', { name: 'Second card' }) });
+    const edit = card.getByRole('button', { name: 'Edit card Second card' });
+    await edit.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Edit card' });
+    const title = dialog.getByRole('textbox', { name: 'Title' });
+    const description = dialog.getByRole('textbox', { name: 'Description' });
+    const deadline = dialog.getByRole('button', { name: /^Deadline/ });
+    await expect(title).toBeFocused();
+    await expect(title).toHaveValue('Second card');
+    await expect(description).toHaveValue('Second');
+    await expect(dialog.getByRole('radio', { name: 'High' })).toBeChecked();
+    await expect(deadline).toHaveText('Today, December 12');
+    expect((await dialog.boundingBox())?.width).toBe(width === 375 ? 335 : 350);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const results = await new AxeBuilder({ page }).include('dialog').analyze();
+    expect(results.violations).toEqual([]);
+
+    await title.fill('  Renamed card ');
+    await dialog.getByRole('radio', { name: 'Medium' }).check();
+    await deadline.click();
+    await page.keyboard.press('PageDown');
+    await page.keyboard.press('Enter');
+    await expect(deadline).toHaveText('Tuesday, January 12, 2027');
+    await dialog.getByRole('button', { name: 'Edit', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(edit).toBeHidden();
+    const renamed = page
+      .getByRole('article')
+      .filter({ has: page.getByRole('heading', { name: 'Renamed card' }) });
+    await expect(renamed.getByText('Medium')).toBeVisible();
+    await expect(renamed.locator('time')).toHaveText('12/01/2027');
+    await expect(renamed.getByRole('button', { name: 'Edit card Renamed card' })).toBeFocused();
+    // Only the changed fields are sent; the description stays as stored.
+    expect(state.updates).toEqual([
+      { title: 'Renamed card', priority: 'medium', deadline: '2027-01-12' },
+    ]);
+    await expect(page.getByRole('article').getByRole('heading')).toHaveText([
+      'First card',
+      'Renamed card',
+      'Third card',
+    ]);
+    await page.reload();
+    await expect(renamed.locator('time')).toHaveText('12/01/2027');
+  });
+}
+
+test('an Edit card API error keeps the draft and the card on the board', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date('2026-12-12T18:00:00Z'));
+  await mockColumnsApi(page, ['Work']);
+  const state = await mockCardActions(page, structuredClone(actionCards));
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Edit card First card' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit card' });
+  const title = dialog.getByRole('textbox', { name: 'Title' });
+  const description = dialog.getByRole('textbox', { name: 'Description' });
+  const save = dialog.getByRole('button', { name: 'Edit', exact: true });
+
+  // Same validation as Add card.
+  await title.fill(' ');
+  await description.fill('');
+  await save.click();
+  await expect(dialog.getByText('Enter a title between 1 and 255 characters.')).toBeVisible();
+  await expect(dialog.getByText('Enter a description.')).toBeVisible();
+  expect(state.updates).toEqual([]);
+
+  await title.fill('Changed title');
+  await description.fill('Changed text');
+  state.failUpdate = true;
+  let finish = () => {};
+  state.holdUpdate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.mouse.click(10, 10);
+  await expect(dialog).toBeVisible();
+  finish();
+  await expect(dialog.getByRole('alert')).toHaveText('Could not save this card. Try again.');
+  await expect(title).toHaveValue('Changed title');
+  await expect(description).toHaveValue('Changed text');
+  await expect(page.getByRole('article').getByRole('heading').first()).toHaveText('First card');
+  await expect(page.getByRole('article').first().locator('p')).toHaveText('First');
+
+  state.failUpdate = false;
+  state.holdUpdate = Promise.resolve();
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('article').getByRole('heading').first()).toHaveText('Changed title');
+  expect(state.updates).toHaveLength(2);
+});
+
+test('an overdue card keeps its deadline unless a new one from today is chosen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date('2026-12-12T18:00:00Z'));
+  await mockColumnsApi(page, ['Work']);
+  const state = await mockCardActions(page, [
+    {
+      id: 'late',
+      title: 'Late card',
+      description: 'Overdue',
+      priority: 'low',
+      deadline: '2026-12-01',
+    },
+  ]);
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Edit card Late card' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit card' });
+  const deadline = dialog.getByRole('button', { name: /^Deadline/ });
+  await expect(deadline).toHaveText('Tuesday, December 1');
+  await deadline.click();
+  const calendar = page.getByRole('dialog', { name: 'Choose a deadline' });
+  await expect(calendar.getByRole('button', { name: 'Tuesday, December 1, 2026' })).toBeDisabled();
+  await expect(calendar.getByRole('button', { name: 'Saturday, December 12, 2026' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await dialog.getByRole('textbox', { name: 'Title' }).fill('Still late');
+  await dialog.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(state.updates).toEqual([{ title: 'Still late' }]);
+  await expect(page.getByRole('article').locator('time')).toHaveText('01/12/2026');
+});
+
+test('Add card keeps today as its default deadline across UTC midnight', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-12T23:58:00Z') });
+  await mockColumnsApi(page, ['Work']);
+  const state = await mockCardActions(page);
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Add another card to Work' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add card' });
+  const deadline = dialog.getByRole('button', { name: /^Deadline/ });
+  await expect(deadline).toHaveText('Today, December 12');
+  await dialog.getByRole('textbox', { name: 'Title' }).fill('After midnight');
+  await dialog.getByRole('textbox', { name: 'Description' }).fill('Details');
+  await page.clock.fastForward(5 * 60 * 1000);
+  await expect(deadline).toHaveText('Today, December 13');
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(state.cards.at(-1)?.deadline).toBe('2026-12-13');
 });
 
 test('column API errors keep the form and its value', async ({ page }) => {
