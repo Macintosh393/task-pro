@@ -3,6 +3,8 @@ export * from './AvatarUpload';
 export * from './BoardBackgroundPicker';
 export * from './BoardIconPicker';
 export * from './Button';
+export * from './Calendar';
+export * from './DatePicker';
 export * from './FormField';
 export * from './Heading';
 export * from './Icon';

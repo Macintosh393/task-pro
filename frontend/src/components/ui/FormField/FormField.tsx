@@ -26,12 +26,15 @@ export function FormField({
   return (
     <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <label
+        id={`${fieldId}-label`}
         htmlFor={fieldId}
         className={cn('text-sm/normal font-medium wrap-anywhere', labelClassName)}
       >
         {label}
       </label>
-      <FieldContext value={{ id: fieldId, describedBy, invalid: Boolean(error) }}>
+      <FieldContext
+        value={{ id: fieldId, labelId: `${fieldId}-label`, describedBy, invalid: Boolean(error) }}
+      >
         {children}
       </FieldContext>
       {help && (

@@ -3,6 +3,43 @@ import type { ComponentPropsWithRef } from 'react';
 import { sourceIcons } from './icon-data';
 const icons = {
   ...sourceIcons,
+  // Chevrons share the 16px geometry of assets/workspace/chevron-down.svg.
+  'chevron-down': {
+    viewBox: '0 0 16 16',
+    paths: (
+      <path
+        d="M4 6L8 10L12 6"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+    ),
+  },
+  'chevron-left': {
+    viewBox: '0 0 16 16',
+    paths: (
+      <path
+        d="M10 4L6 8L10 12"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+    ),
+  },
+  'chevron-right': {
+    viewBox: '0 0 16 16',
+    paths: (
+      <path
+        d="M6 4L10 8L6 12"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        stroke="currentColor"
+      />
+    ),
+  },
   close: {
     viewBox: '0 0 18 18',
     paths: (
