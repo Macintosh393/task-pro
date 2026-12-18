@@ -1,7 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Icon, type IconName } from './Icon';
 import { sourceIcons } from './icon-data';
-const iconNames = [...Object.keys(sourceIcons), 'close'] as IconName[];
+const iconNames = [
+  ...Object.keys(sourceIcons),
+  'close',
+  'chevron-down',
+  'chevron-left',
+  'chevron-right',
+] as IconName[];
 const meta = {
   title: 'UI/Icon',
   component: Icon,

@@ -20,6 +20,9 @@ export interface CardColumnScope {
 
 export type CreateCardInput = Omit<Card, 'id'>;
 
+/** Only the fields that changed; the API keeps the others as they are. */
+export type UpdateCardInput = Partial<CreateCardInput>;
+
 function cardsPath(boardId: string, columnId: string) {
   return `/boards/${encodeURIComponent(boardId)}/columns/${encodeURIComponent(columnId)}/cards`;
 }
@@ -30,6 +33,18 @@ export function cardsKey({ userId, boardId, columnId }: CardColumnScope) {
 
 export async function createCard({ boardId, columnId }: CardColumnScope, input: CreateCardInput) {
   const response = await apiClient.post<Card>(cardsPath(boardId, columnId), input);
+  return response.data;
+}
+
+export async function updateCard(
+  { boardId, columnId }: CardColumnScope,
+  cardId: string,
+  input: UpdateCardInput,
+) {
+  const response = await apiClient.patch<Card>(
+    `${cardsPath(boardId, columnId)}/${encodeURIComponent(cardId)}`,
+    input,
+  );
   return response.data;
 }
 

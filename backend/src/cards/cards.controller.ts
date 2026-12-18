@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -12,12 +12,13 @@ import {
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { CardsService } from './cards.service.js';
 import { CreateCardDto } from './dto/create-card.dto.js';
+import { UpdateCardDto } from './dto/update-card.dto.js';
 import { Card } from './entities/card.entity.js';
 
 @ApiBearerAuth()
 @ApiCookieAuth('accessToken')
 @ApiUnauthorizedResponse({ description: 'Authentication is required' })
-@ApiNotFoundResponse({ description: 'Column was not found on a board owned by the current user' })
+@ApiNotFoundResponse({ description: 'Card or column was not found on a board owned by the current user' })
 @ApiBadRequestResponse({ description: 'Invalid UUID or request body' })
 @Controller('boards/:boardId/columns/:columnId/cards')
 export class CardsController {
@@ -42,5 +43,17 @@ export class CardsController {
     @Param('columnId', ParseUUIDPipe) columnId: string,
   ): Promise<Card[]> {
     return this.cardsService.findAll(userId, boardId, columnId);
+  }
+
+  @Patch(':cardId')
+  @ApiOkResponse({ type: Card, description: 'The card with the sent fields changed; its column and place stay' })
+  update(
+    @CurrentUser('sub') userId: string,
+    @Param('boardId', ParseUUIDPipe) boardId: string,
+    @Param('columnId', ParseUUIDPipe) columnId: string,
+    @Param('cardId', ParseUUIDPipe) cardId: string,
+    @Body() dto: UpdateCardDto,
+  ): Promise<Card> {
+    return this.cardsService.update(userId, boardId, columnId, cardId, dto);
   }
 }

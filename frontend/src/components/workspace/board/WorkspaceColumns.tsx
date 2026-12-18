@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Button } from '../../ui';
+import type { Card } from '../../../features/cards/queries/card-queries';
 import type { WorkspaceColumn as Column, WorkspaceColumnsState } from '../workspace-types';
 import { WorkspaceColumn } from './WorkspaceColumn';
 
@@ -9,6 +10,7 @@ interface WorkspaceColumnsProps {
   onEditColumn: (column: Column) => void;
   onDeleteColumn: (column: Column) => void;
   onAddCard: (column: Column) => void;
+  onEditCard: (column: Column, card: Card) => void;
 }
 
 const columnWidth = 'w-[min(335px,calc(100vw-40px))] shrink-0 min-[768px]:w-[334px]';
@@ -19,6 +21,7 @@ export function WorkspaceColumns({
   onEditColumn,
   onDeleteColumn,
   onAddCard,
+  onEditCard,
 }: WorkspaceColumnsProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const shown = useRef<{ id: string; deleting: boolean }[]>([]);
@@ -128,6 +131,7 @@ export function WorkspaceColumns({
             onEdit={onEditColumn}
             onDelete={onDeleteColumn}
             onAddCard={onAddCard}
+            onEditCard={onEditCard}
           />
         ))}
       </ol>

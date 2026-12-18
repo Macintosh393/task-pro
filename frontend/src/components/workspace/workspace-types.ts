@@ -51,6 +51,7 @@ export interface WorkspaceBoardActions {
   onEditColumn?: (column: WorkspaceColumn) => void;
   onDeleteColumn?: (column: WorkspaceColumn) => void;
   onAddCard?: (column: WorkspaceColumn) => void;
+  onEditCard?: (column: WorkspaceColumn, card: Card) => void;
 }
 
 /** What the board area shows; title and background always come from the active board. */
