@@ -349,6 +349,14 @@ describe('avatar upload', () => {
     expect(document.activeElement).toBe(fileInput());
   });
 
+  it('does not pull the focus back when the user moved to another field during the upload', async () => {
+    fileInput().focus();
+    select(png());
+    field('username').focus();
+    await act(async () => resolveUpload(stored));
+    expect(document.activeElement).toBe(field('username'));
+  });
+
   it('restores the focus after a failed upload too, but does not steal it from another field', async () => {
     fileInput().focus();
     select(png());

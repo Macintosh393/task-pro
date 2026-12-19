@@ -71,6 +71,8 @@ export function EditProfileModal({ user, onClose }: { user: User; onClose: () =>
   useEffect(() => {
     if (uploading || !restoreUploadFocus.current) return;
     restoreUploadFocus.current = false;
+    // Only when the focus was really lost: the user may have moved on to another field during the upload.
+    if (document.activeElement && document.activeElement !== document.body) return;
     avatarBox.current?.querySelector<HTMLInputElement>('input[type="file"]')?.focus();
   }, [uploading]);
 
