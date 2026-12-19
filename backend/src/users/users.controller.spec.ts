@@ -6,7 +6,11 @@ import type { User } from './entities/user.entity.js';
 
 describe('UsersController', () => {
   let controller: UsersController;
-  let usersService: { findByIdOrFail: ReturnType<typeof vi.fn>; updateProfile: ReturnType<typeof vi.fn> };
+  let usersService: {
+    findByIdOrFail: ReturnType<typeof vi.fn>;
+    updateProfile: ReturnType<typeof vi.fn>;
+    updateAvatar: ReturnType<typeof vi.fn>;
+  };
 
   const mockUser: User = {
     id: 'user-123',
@@ -23,6 +27,7 @@ describe('UsersController', () => {
     usersService = {
       findByIdOrFail: vi.fn(),
       updateProfile: vi.fn(),
+      updateAvatar: vi.fn(),
     };
 
     controller = new UsersController(usersService as unknown as UsersService);
@@ -62,6 +67,26 @@ describe('UsersController', () => {
 
       expect(result).toBe(mockUser);
       expect(usersService.updateProfile).toHaveBeenCalledWith('user-123', dto);
+    });
+  });
+
+  describe('updateAvatar()', () => {
+    it('passes the authenticated user id and the uploaded bytes to the service', async () => {
+      usersService.updateAvatar.mockResolvedValue(mockUser);
+      const buffer = Buffer.from('image');
+
+      const result = await controller.updateAvatar('user-123', { buffer });
+
+      expect(result).toBe(mockUser);
+      expect(usersService.updateAvatar).toHaveBeenCalledWith('user-123', buffer);
+    });
+
+    it('passes undefined when no file was attached', async () => {
+      usersService.updateAvatar.mockResolvedValue(mockUser);
+
+      await controller.updateAvatar('user-123', undefined);
+
+      expect(usersService.updateAvatar).toHaveBeenCalledWith('user-123', undefined);
     });
   });
 });

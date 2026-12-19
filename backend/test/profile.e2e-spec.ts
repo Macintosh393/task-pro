@@ -1,4 +1,10 @@
-import { ClassSerializerInterceptor, INestApplication } from '@nestjs/common';
+import {
+  BadGatewayException,
+  ClassSerializerInterceptor,
+  INestApplication,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
@@ -16,6 +22,8 @@ import { hashPassword } from '../src/common/security/hash-password.js';
 import { User } from '../src/users/entities/user.entity.js';
 import { UsersController } from '../src/users/users.controller.js';
 import { UsersService } from '../src/users/users.service.js';
+import { AvatarStorageService } from '../src/users/avatar-storage.service.js';
+import { AVATAR_MAX_BYTES } from '../src/users/avatar-image.js';
 
 describe('Profile (e2e)', () => {
   let app: INestApplication<App>;
@@ -34,11 +42,15 @@ describe('Profile (e2e)', () => {
       return { affected: 1 };
     }),
   };
+  const avatarStorage = { assertConfigured: vi.fn(), upload: vi.fn() };
+  const avatarUrl = 'https://res.cloudinary.com/demo/image/upload/v1700000000/taskpro/avatars/self.png';
   const profile = { username: 'Updated name', email: 'updated@example.com' };
   const auth = () => `Bearer ${jwt.sign({ sub: 'self' })}`;
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    avatarStorage.assertConfigured.mockReset();
+    avatarStorage.upload.mockReset().mockResolvedValue(avatarUrl);
     users = ['self', 'other'].map((id) =>
       Object.assign(new User(), {
         id,
@@ -53,6 +65,7 @@ describe('Profile (e2e)', () => {
       controllers: [UsersController, AuthController],
       providers: [
         UsersService,
+        { provide: AvatarStorageService, useValue: avatarStorage },
         AuthService,
         { provide: RefreshTokensService, useValue: { issue: vi.fn(async () => 'refresh-token') } },
         {
@@ -239,6 +252,125 @@ describe('Profile (e2e)', () => {
 
       expect(repository.update).not.toHaveBeenCalled();
       await login(oldPassword).expect(200);
+    });
+  });
+
+  describe('avatar upload', () => {
+    const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const png = Buffer.concat([pngSignature, Buffer.alloc(64)]);
+    const patchAvatar = () => request(app.getHttpServer()).patch('/api/users/me/avatar').set('Authorization', auth());
+    const upload = (file: Buffer = png, options: { field?: string; contentType?: string } = {}) =>
+      patchAvatar().attach(options.field ?? 'avatar', file, {
+        filename: 'avatar.png',
+        contentType: options.contentType ?? 'image/png',
+      });
+
+    beforeEach(() => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    });
+
+    it('saves the URL from the storage for the authenticated user only and returns the user without secrets', async () => {
+      users[0].passwordHash = 'private-hash';
+
+      const response = await upload().expect(200);
+
+      expect(response.body).toMatchObject({ id: 'self', avatarUrl });
+      expect(response.body).not.toHaveProperty('passwordHash');
+      expect(avatarStorage.upload).toHaveBeenCalledExactlyOnceWith('self', png);
+      expect(users[0].avatarUrl).toBe(avatarUrl);
+      expect(users[1].avatarUrl).toBeNull();
+      const read = await request(app.getHttpServer()).get('/api/users/me').set('Authorization', auth()).expect(200);
+      expect(read.body).toEqual(response.body);
+    });
+
+    it.each([
+      ['JPEG', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]), 'image/jpeg'],
+      ['WebP', Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 ')]), 'image/webp'],
+    ])('accepts a %s image', async (_name, file, contentType) => {
+      await upload(file, { contentType }).expect(200);
+    });
+
+    it('accepts an image of exactly the size limit', async () => {
+      await upload(Buffer.concat([pngSignature, Buffer.alloc(AVATAR_MAX_BYTES - pngSignature.length)])).expect(200);
+    });
+
+    it('rejects an image above the size limit with 413 and nothing is stored', async () => {
+      await upload(Buffer.concat([pngSignature, Buffer.alloc(AVATAR_MAX_BYTES)])).expect(413);
+
+      expect(avatarStorage.upload).not.toHaveBeenCalled();
+      expect(users[0].avatarUrl).toBeNull();
+    });
+
+    it.each([
+      ['a text file labeled as image/png', Buffer.from('<script>alert(1)</script>')],
+      ['a GIF labeled as image/png', Buffer.from('GIF89a......')],
+      ['an empty file labeled as image/png', Buffer.alloc(0)],
+    ])('checks the content, not the label: %s', async (_name, file) => {
+      const response = await upload(file).expect(400);
+
+      expect(response.body.message).toMatch(/JPEG, PNG or WebP|Attach an image/);
+      expect(avatarStorage.upload).not.toHaveBeenCalled();
+      expect(users[0].avatarUrl).toBeNull();
+    });
+
+    it('ignores the declared type of a real image', async () => {
+      await upload(png, { contentType: 'text/plain' }).expect(200);
+    });
+
+    it('rejects a request without a file', async () => {
+      await patchAvatar().expect(400);
+      await patchAvatar().field('other', 'value').expect(400);
+
+      expect(avatarStorage.upload).not.toHaveBeenCalled();
+    });
+
+    it('rejects a file in another field and more than one file', async () => {
+      await upload(png, { field: 'file' }).expect(400);
+      await patchAvatar()
+        .attach('avatar', png, { filename: 'a.png', contentType: 'image/png' })
+        .attach('avatar', png, { filename: 'b.png', contentType: 'image/png' })
+        .expect(400);
+
+      expect(avatarStorage.upload).not.toHaveBeenCalled();
+    });
+
+    it('answers 503 when the image storage is not configured', async () => {
+      avatarStorage.assertConfigured.mockImplementation(() => {
+        throw new ServiceUnavailableException('Avatar upload is temporarily unavailable. Please try again later.');
+      });
+
+      await upload().expect(503);
+
+      expect(avatarStorage.upload).not.toHaveBeenCalled();
+      expect(users[0].avatarUrl).toBeNull();
+    });
+
+    it('answers 502 and leaves the current avatar when the storage fails', async () => {
+      users[0].avatarUrl = 'https://example.com/old.png';
+      avatarStorage.upload.mockRejectedValue(new BadGatewayException('Could not upload your avatar.'));
+
+      await upload().expect(502);
+
+      expect(repository.update).not.toHaveBeenCalled();
+      expect(users[0].avatarUrl).toBe('https://example.com/old.png');
+    });
+
+    it('requires authorization before reading the body', async () => {
+      await request(app.getHttpServer()).patch('/api/users/me/avatar').attach('avatar', png, 'avatar.png').expect(401);
+
+      expect(avatarStorage.upload).not.toHaveBeenCalled();
+    });
+
+    it('is not overwritten by a later profile save, which does not send the avatar', async () => {
+      await upload().expect(200);
+
+      const response = await request(app.getHttpServer())
+        .patch('/api/users/me')
+        .set('Authorization', auth())
+        .send(profile)
+        .expect(200);
+
+      expect(response.body.avatarUrl).toBe(avatarUrl);
     });
   });
 });

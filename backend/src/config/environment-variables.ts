@@ -20,6 +20,9 @@ enum NodeEnvironment {
 
 const usesSmtp = (env: EnvironmentVariables) => Boolean(env.SMTP_HOST);
 
+const usesCloudinary = (env: EnvironmentVariables) =>
+  Boolean(env.CLOUDINARY_CLOUD_NAME || env.CLOUDINARY_API_KEY || env.CLOUDINARY_API_SECRET);
+
 export class EnvironmentVariables {
   @IsNumber()
   @Min(1)
@@ -89,6 +92,23 @@ export class EnvironmentVariables {
   @ValidateIf(usesSmtp)
   @IsEmail()
   SUPPORT_EMAIL?: string;
+
+  // Avatar storage is optional: with none of the three set the application starts and avatar upload answers 503.
+  // With any of them set, an incomplete setup must fail at startup rather than on the first upload.
+  @ValidateIf(usesCloudinary)
+  @IsString()
+  @IsNotEmpty()
+  CLOUDINARY_CLOUD_NAME?: string;
+
+  @ValidateIf(usesCloudinary)
+  @IsString()
+  @IsNotEmpty()
+  CLOUDINARY_API_KEY?: string;
+
+  @ValidateIf(usesCloudinary)
+  @IsString()
+  @IsNotEmpty()
+  CLOUDINARY_API_SECRET?: string;
 }
 
 export function validate(config: Record<string, unknown>) {

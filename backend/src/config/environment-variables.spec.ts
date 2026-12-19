@@ -48,4 +48,42 @@ describe('environment variables', () => {
   ])('refuses to start with an incomplete email setup: %s %j', (name, override) => {
     expect(() => validate({ ...required, ...smtp, ...override })).toThrow(name);
   });
+
+  describe('avatar storage', () => {
+    const cloudinary = { CLOUDINARY_CLOUD_NAME: 'demo', CLOUDINARY_API_KEY: 'key', CLOUDINARY_API_SECRET: 'secret' };
+
+    it('starts without any avatar storage settings', () => {
+      expect(validate(required).CLOUDINARY_CLOUD_NAME).toBeUndefined();
+    });
+
+    it('ignores empty avatar storage settings', () => {
+      const empty = { CLOUDINARY_CLOUD_NAME: '', CLOUDINARY_API_KEY: '', CLOUDINARY_API_SECRET: '' };
+
+      expect(() => validate({ ...required, ...empty })).not.toThrow();
+    });
+
+    it('accepts a complete setup', () => {
+      expect(validate({ ...required, ...cloudinary })).toMatchObject(cloudinary);
+    });
+
+    it.each(Object.keys(cloudinary))('refuses to start when only %s is missing or empty', (name) => {
+      expect(() => validate({ ...required, ...cloudinary, [name]: '' })).toThrow(name);
+      expect(() => validate({ ...required, ...cloudinary, [name]: undefined })).toThrow(name);
+    });
+
+    it.each(Object.keys(cloudinary))('refuses to start when only %s is set', (name) => {
+      const message = (() => {
+        try {
+          validate({ ...required, [name]: 'value' });
+        } catch (error) {
+          return (error as Error).message;
+        }
+        return '';
+      })();
+
+      for (const other of Object.keys(cloudinary).filter((key) => key !== name)) {
+        expect(message).toContain(other);
+      }
+    });
+  });
 });
