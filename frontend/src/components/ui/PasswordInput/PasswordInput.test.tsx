@@ -18,13 +18,13 @@ it('hides the text by default and toggles visibility with an accessible, pressed
   act(() => toggle().click());
   expect(input().type).toBe('text');
   expect(input().value).toBe('Secret123');
-  expect(toggle().getAttribute('aria-label')).toBe('Hide password');
+  expect(toggle().getAttribute('aria-label')).toBe('Show password');
   expect(toggle().getAttribute('aria-pressed')).toBe('true');
   act(() => toggle().click());
   expect(input().type).toBe('password');
 });
 
-it('forwards input props and ref and supports custom toggle labels', () => {
+it('forwards input props and ref and supports a custom toggle label', () => {
   const ref = createRef<HTMLInputElement>();
   const onChange = vi.fn();
   act(() =>
@@ -35,15 +35,14 @@ it('forwards input props and ref and supports custom toggle labels', () => {
         autoComplete="new-password"
         placeholder="Password"
         onChange={onChange}
-        showLabel="Показати"
-        hideLabel="Сховати"
+        showLabel="Показати пароль"
       />,
     ),
   );
   expect(ref.current).toBe(input());
   expect(input().autocomplete).toBe('new-password');
   expect(input().placeholder).toBe('Password');
-  expect(toggle().getAttribute('aria-label')).toBe('Показати');
+  expect(toggle().getAttribute('aria-label')).toBe('Показати пароль');
 });
 
 it('disables the toggle together with the input and ignores clicks', () => {
@@ -67,4 +66,27 @@ it('keeps the FormField label and error associations on the input, not the toggl
   expect(input().getAttribute('aria-invalid')).toBe('true');
   expect(input().getAttribute('aria-describedby')).toContain('-error');
   expect(toggle().id).toBe('');
+});
+
+it('hides the text again when the owning form is submitted', () => {
+  act(() =>
+    dom.root.render(
+      <form>
+        <PasswordInput defaultValue="Secret123" />
+      </form>,
+    ),
+  );
+  act(() => toggle().click());
+  expect(input().type).toBe('text');
+  act(() => {
+    dom.host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+  });
+  expect(input().type).toBe('password');
+  expect(toggle().getAttribute('aria-pressed')).toBe('false');
+});
+
+it('keeps the reserved right padding when the consumer passes padding classes', () => {
+  act(() => dom.root.render(<PasswordInput className="px-2" />));
+  expect(input().classList.contains('pr-12')).toBe(true);
+  expect(input().classList.contains('px-2')).toBe(true);
 });

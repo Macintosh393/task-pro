@@ -32,8 +32,8 @@ export class UsersService {
 
   /**
    * Updates name and email and, when `password` is given, replaces the password hash.
-   * Existing sessions stay valid: the refresh cookie is scoped to `/api/auth` and the access
-   * token carries no session id, so this endpoint cannot tell the caller's session from the others.
+   * Existing sessions are left unchanged: what to do with the user's other sessions after a password
+   * change is a team decision that issue #33 does not make, so no session policy is invented here.
    */
   async updateProfile(id: string, data: Pick<User, 'username' | 'email'> & { password?: string }): Promise<User> {
     const user = await this.findByIdOrFail(id);

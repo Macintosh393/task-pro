@@ -7,6 +7,12 @@ export const PASSWORD_MIN_LENGTH = 8;
 /** bcrypt ignores everything after the first 72 bytes, so the server rejects longer passwords. */
 export const PASSWORD_MAX_BYTES = 72;
 
+/** Same count as the backend's `@MinLength` (validator.js `isLength`): surrogate pairs and variation selectors count once. */
+export const passwordLength = (value: string) =>
+  value.length -
+  (value.match(/[^\uFE0F\uFE0E][\uFE0F\uFE0E]/g)?.length ?? 0) -
+  (value.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g)?.length ?? 0);
+
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).length;
 
 export const profileSchema = z.object({
@@ -29,11 +35,11 @@ export const profileSchema = z.object({
     .toLowerCase()
     .min(1, 'Email is required')
     .max(EMAIL_MAX_LENGTH, 'Email must be at most 255 characters')
-    .email('Please enter a valid email address'),
+    .email({ pattern: z.regexes.html5Email, message: 'Please enter a valid email address' }),
   // Empty means "keep the current password"; anything else must be a valid registration password.
   password: z
     .string()
-    .refine((value) => value === '' || value.length >= PASSWORD_MIN_LENGTH, {
+    .refine((value) => value === '' || passwordLength(value) >= PASSWORD_MIN_LENGTH, {
       message: 'Password must be at least 8 characters.',
     })
     .refine((value) => utf8Bytes(value) <= PASSWORD_MAX_BYTES, {

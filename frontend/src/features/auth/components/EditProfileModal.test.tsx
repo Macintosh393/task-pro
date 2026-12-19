@@ -187,7 +187,7 @@ it('reveals and hides the typed password with the eye toggle', () => {
   expect(toggle.getAttribute('aria-label')).toBe('Show password');
   act(() => toggle.click());
   expect(field('password').type).toBe('text');
-  expect(toggle.getAttribute('aria-label')).toBe('Hide password');
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
   act(() => toggle.click());
   expect(field('password').type).toBe('password');
 });
@@ -206,9 +206,42 @@ it.each([
   expect(dom.host.textContent).toContain(message);
   expect(field(name).getAttribute('aria-invalid')).toBe('true');
   expect(updateProfile).not.toHaveBeenCalled();
+  // An invalid submit must not lock the form: the fields stay editable and Close works.
+  expect(field(name).disabled).toBe(false);
   expect(dom.host.querySelector<HTMLButtonElement>('button[aria-label="Close dialog"]')!.disabled).toBe(
     false,
   );
+  await submit();
+  expect(field(name).disabled).toBe(false);
+  act(() => dom.host.querySelector<HTMLButtonElement>('button[aria-label="Close dialog"]')!.click());
+  expect(onClose).toHaveBeenCalledTimes(1);
+  type(field(name), name === 'password' ? '' : name === 'username' ? 'Before' : 'before@example.com');
+  await submit();
+  expect(updateProfile).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['1234567\u{1F600}', true],
+  ['1234567\u2764\uFE0F', true],
+  ['123456\u2764\uFE0F', false],
+  ['123456\u{1F600}', false],
+])('counts the password length like the server does: %j is accepted: %s', async (password, accepted) => {
+  type(field('password'), password);
+  await submit();
+  expect(updateProfile).toHaveBeenCalledTimes(accepted ? 1 : 0);
+});
+
+it('saves an email address that the browser and the server accept but strict zod rejects', async () => {
+  type(field('email'), 'A&B@example.com');
+  await submit();
+  expect(updateProfile).toHaveBeenCalledWith({ username: 'Before', email: 'a&b@example.com' });
+  await act(async () => resolveSave(updated));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('describes the password field with the keep-current-password hint', () => {
+  const hint = dom.host.querySelector(`#${field('password').getAttribute('aria-describedby')}`);
+  expect(hint?.textContent).toBe('Leave empty to keep your current password');
 });
 
 it('counts the name in code points and accepts 32 emoji', async () => {
