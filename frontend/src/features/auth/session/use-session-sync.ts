@@ -9,6 +9,24 @@ import { reloadPage } from './reload-page';
 
 export const SESSION_CHANNEL_NAME = 'task-pro:session';
 
+/**
+ * How long to wait before confirming a 401. Refresh tokens rotate, so when two tabs refresh
+ * with the same cookie at once the slower one gets 401 while the winner's new cookies arrive.
+ */
+export const SIGNED_OUT_CONFIRM_DELAY_MS = 1000;
+
+type SessionUser = { id: string | null } | 'unknown';
+
+/** Who the session cookies belong to: a user id, null when nobody, or unknown on failure. */
+async function readSessionUser(): Promise<SessionUser> {
+  try {
+    return { id: (await getCurrentUser()).id };
+  } catch (error) {
+    // Offline or a server error says nothing about who is signed in.
+    return isAxiosError(error) && error.response?.status === 401 ? { id: null } : 'unknown';
+  }
+}
+
 function knownUserId(queryClient: QueryClient): string | null {
   return queryClient.getQueryData<User | null>(AUTH_QUERY_KEY)?.id ?? null;
 }
@@ -37,17 +55,16 @@ export function useSessionSync(queryClient: QueryClient): () => void {
       // This tab is changing the session itself: its own result settles the cache.
       if (isSwitchingAccount(queryClient)) return;
 
-      let sessionUserId: string | null;
-      try {
-        sessionUserId = (await getCurrentUser()).id;
-      } catch (error) {
-        // Offline or a server error says nothing about who is signed in.
-        if (!isAxiosError(error) || error.response?.status !== 401) return;
-        sessionUserId = null;
+      let session = await readSessionUser();
+      if (session !== 'unknown' && session.id === null && knownUserId(queryClient) !== null) {
+        // A lost refresh race also answers 401: only a second 401 means signed out.
+        await new Promise((resolve) => setTimeout(resolve, SIGNED_OUT_CONFIRM_DELAY_MS));
+        if (disposed || isSwitchingAccount(queryClient)) return;
+        session = await readSessionUser();
       }
 
-      if (disposed || isSwitchingAccount(queryClient)) return;
-      if (sessionUserId !== knownUserId(queryClient)) {
+      if (session === 'unknown' || disposed || isSwitchingAccount(queryClient)) return;
+      if (session.id !== knownUserId(queryClient)) {
         disposed = true;
         reloadPage();
       }

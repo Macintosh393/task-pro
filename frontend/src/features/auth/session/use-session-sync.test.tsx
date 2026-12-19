@@ -9,7 +9,11 @@ import { configureSessionGuard } from '../../../lib/api-client';
 import { AUTH_MUTATION_KEY, AUTH_QUERY_KEY } from '../context/auth-context-definition';
 import type { User } from '../types';
 import { reloadPage } from './reload-page';
-import { SESSION_CHANNEL_NAME, useSessionSync } from './use-session-sync';
+import {
+  SESSION_CHANNEL_NAME,
+  SIGNED_OUT_CONFIRM_DELAY_MS,
+  useSessionSync,
+} from './use-session-sync';
 
 vi.mock('../api/auth.api', () => ({ getCurrentUser: vi.fn() }));
 vi.mock('./reload-page', () => ({ reloadPage: vi.fn() }));
@@ -94,6 +98,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
 });
@@ -121,14 +126,38 @@ describe('useSessionSync', () => {
     expect(reloadPage).not.toHaveBeenCalled();
   });
 
-  it('reloads when another tab signed out', async () => {
+  it('reloads when another tab signed out, once a second check confirms it', async () => {
+    vi.useFakeTimers();
     vi.mocked(getCurrentUser).mockRejectedValue(unauthorized());
     await mount();
 
     channel().receive();
-    await settle();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SIGNED_OUT_CONFIRM_DELAY_MS - 1);
+    });
+    expect(reloadPage).not.toHaveBeenCalled();
 
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(getCurrentUser).toHaveBeenCalledTimes(2);
     expect(reloadPage).toHaveBeenCalledOnce();
+  });
+
+  it('stays when a 401 came from a refresh another tab won', async () => {
+    vi.useFakeTimers();
+    vi.mocked(getCurrentUser)
+      .mockRejectedValueOnce(unauthorized())
+      .mockResolvedValueOnce(user('user-a'));
+    await mount();
+
+    channel().receive();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SIGNED_OUT_CONFIRM_DELAY_MS);
+    });
+
+    expect(getCurrentUser).toHaveBeenCalledTimes(2);
+    expect(reloadPage).not.toHaveBeenCalled();
   });
 
   it('reloads a signed-out tab once another tab signs in', async () => {

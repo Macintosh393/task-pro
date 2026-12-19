@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { Avatar, Button, FormField, Input, Modal } from '../../../components/ui';
+import { isSessionUserMismatch } from '../../../lib/api-client';
 import { updateProfile } from '../api/profile.api';
 import { AUTH_QUERY_KEY } from '../context/auth-context-definition';
 import type { User } from '../types';
@@ -65,7 +66,10 @@ export function EditProfileModal({ user, onClose }: { user: User; onClose: () =>
       if (mounted.current) onClose();
     } catch (failure) {
       if (mounted.current) {
-        if (axios.isAxiosError(failure) && failure.response?.status === 409) {
+        if (isSessionUserMismatch(failure)) {
+          // Not an email conflict: another tab switched accounts and this page is reloading.
+          setError('Your account changed in another tab. Reloading the page…');
+        } else if (axios.isAxiosError(failure) && failure.response?.status === 409) {
           setEmailError('This email is already registered.');
         } else {
           setError('Could not save your profile. Check your details and try again.');
