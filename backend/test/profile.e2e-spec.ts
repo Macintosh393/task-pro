@@ -255,6 +255,70 @@ describe('Profile (e2e)', () => {
     });
   });
 
+  describe('theme', () => {
+    const patchTheme = (body: Record<string, unknown>) =>
+      request(app.getHttpServer()).patch('/api/users/me/theme').set('Authorization', auth()).send(body);
+
+    it.each(['light', 'dark', 'violet'])('saves the %s theme and returns the user without secrets', async (theme) => {
+      const response = await patchTheme({ theme }).expect(200);
+
+      expect(response.body).toMatchObject({ id: 'self', theme });
+      expect(response.body).not.toHaveProperty('passwordHash');
+      expect(users[0].theme).toBe(theme);
+      const read = await request(app.getHttpServer()).get('/api/users/me').set('Authorization', auth()).expect(200);
+      expect(read.body).toEqual(response.body);
+    });
+
+    it('changes only the theme of the authenticated user', async () => {
+      const before = { ...users[0] };
+
+      await patchTheme({ theme: 'violet' }).expect(200);
+
+      expect(users[0]).toEqual({ ...before, theme: 'violet' });
+      expect(users[1].theme).toBe('dark');
+      expect(repository.update).toHaveBeenCalledExactlyOnceWith('self', { theme: 'violet' });
+    });
+
+    it.each([
+      { theme: 'blue' },
+      { theme: 'Dark' },
+      { theme: '' },
+      { theme: null },
+      { theme: 1 },
+      {},
+      { theme: 'light', username: 'changed' },
+      { theme: 'light', id: 'other' },
+    ])('rejects invalid or forbidden data without writing: %j', async (invalid) => {
+      await patchTheme(invalid).expect(400);
+
+      expect(repository.update).not.toHaveBeenCalled();
+      expect(users[0].theme).toBe('dark');
+    });
+
+    it('rejects missing or invalid authorization', async () => {
+      await request(app.getHttpServer()).patch('/api/users/me/theme').send({ theme: 'light' }).expect(401);
+      await request(app.getHttpServer())
+        .patch('/api/users/me/theme')
+        .set('Authorization', 'Bearer invalid')
+        .send({ theme: 'light' })
+        .expect(401);
+
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('keeps the theme when the profile is saved', async () => {
+      await patchTheme({ theme: 'violet' }).expect(200);
+
+      const response = await request(app.getHttpServer())
+        .patch('/api/users/me')
+        .set('Authorization', auth())
+        .send(profile)
+        .expect(200);
+
+      expect(response.body.theme).toBe('violet');
+    });
+  });
+
   describe('avatar upload', () => {
     const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const png = Buffer.concat([pngSignature, Buffer.alloc(64)]);

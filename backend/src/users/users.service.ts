@@ -5,6 +5,7 @@ import { QueryFailedError, Repository } from 'typeorm';
 import { hashPassword } from '../common/security/hash-password.js';
 import { isSupportedAvatarImage } from './avatar-image.js';
 import { AvatarStorageService } from './avatar-storage.service.js';
+import type { Theme } from './theme.js';
 
 @Injectable()
 export class UsersService {
@@ -59,6 +60,14 @@ export class UsersService {
       throw error;
     }
     return this.findByIdOrFail(user.id);
+  }
+
+  /** Stores the selected theme; the value is validated by `UpdateThemeDto`. Other fields stay untouched. */
+  async updateTheme(id: string, theme: Theme): Promise<User> {
+    await this.findByIdOrFail(id);
+    await this.usersRepository.update(id, { theme });
+
+    return this.findByIdOrFail(id);
   }
 
   /**

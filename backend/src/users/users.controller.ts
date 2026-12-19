@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Patch, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
+import { UpdateThemeDto } from './dto/update-theme.dto.js';
 import {
   ApiBadGatewayResponse,
   ApiBadRequestResponse,
@@ -38,6 +39,14 @@ export class UsersController {
   @ApiUnauthorizedResponse({ description: 'Authentication is required' })
   async updateProfile(@CurrentUser('sub') userId: string, @Body() dto: UpdateProfileDto): Promise<User> {
     return this.usersService.updateProfile(userId, dto);
+  }
+
+  @Patch('me/theme')
+  @ApiOkResponse({ type: User, description: 'The user with the new theme' })
+  @ApiBadRequestResponse({ description: 'The theme is not one of light, dark or violet' })
+  @ApiUnauthorizedResponse({ description: 'Authentication is required' })
+  async updateTheme(@CurrentUser('sub') userId: string, @Body() dto: UpdateThemeDto): Promise<User> {
+    return this.usersService.updateTheme(userId, dto.theme);
   }
 
   @Patch('me/avatar')

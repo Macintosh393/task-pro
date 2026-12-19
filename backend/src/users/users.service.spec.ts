@@ -169,6 +169,26 @@ describe('UsersService', () => {
       await expect(service.updateProfile(mockUser.id, profile)).rejects.toThrow(ConflictException);
     });
   });
+  describe('updateTheme()', () => {
+    it('writes only the theme and returns the reloaded user', async () => {
+      const reloaded = { ...mockUser, theme: 'violet' };
+      usersRepository.findOne.mockResolvedValueOnce(mockUser).mockResolvedValueOnce(reloaded);
+      usersRepository.update.mockResolvedValue({ affected: 1 });
+
+      const result = await service.updateTheme(mockUser.id, 'violet');
+
+      expect(usersRepository.update).toHaveBeenCalledExactlyOnceWith(mockUser.id, { theme: 'violet' });
+      expect(result).toBe(reloaded);
+    });
+
+    it('throws NotFoundException for an unknown user without writing', async () => {
+      usersRepository.findOne.mockResolvedValue(null);
+
+      await expect(service.updateTheme('missing', 'dark')).rejects.toThrow(NotFoundException);
+      expect(usersRepository.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('updateAvatar()', () => {
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
