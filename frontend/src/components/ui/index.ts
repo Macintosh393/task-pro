@@ -11,6 +11,7 @@ export * from './Input';
 export * from './Logo';
 export * from './LogoutButton';
 export * from './Modal';
+export * from './PasswordInput';
 export * from './PriorityControl';
 export * from './Text';
 export * from './Textarea';
