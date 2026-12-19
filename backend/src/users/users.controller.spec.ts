@@ -6,7 +6,7 @@ import type { User } from './entities/user.entity.js';
 
 describe('UsersController', () => {
   let controller: UsersController;
-  let usersService: { findByIdOrFail: ReturnType<typeof vi.fn> };
+  let usersService: { findByIdOrFail: ReturnType<typeof vi.fn>; updateProfile: ReturnType<typeof vi.fn> };
 
   const mockUser: User = {
     id: 'user-123',
@@ -22,6 +22,7 @@ describe('UsersController', () => {
   beforeEach(() => {
     usersService = {
       findByIdOrFail: vi.fn(),
+      updateProfile: vi.fn(),
     };
 
     controller = new UsersController(usersService as unknown as UsersService);
@@ -49,6 +50,18 @@ describe('UsersController', () => {
       usersService.findByIdOrFail.mockRejectedValue(new NotFoundException('User not found'));
 
       await expect(controller.me('nonexistent-id')).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('updateProfile()', () => {
+    it('passes the authenticated user id and the whole dto, including the password, to the service', async () => {
+      usersService.updateProfile.mockResolvedValue(mockUser);
+      const dto = { username: 'testuser', email: 'test@example.com', password: 'NewPassword123!' };
+
+      const result = await controller.updateProfile('user-123', dto);
+
+      expect(result).toBe(mockUser);
+      expect(usersService.updateProfile).toHaveBeenCalledWith('user-123', dto);
     });
   });
 });
