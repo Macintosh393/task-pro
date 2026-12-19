@@ -647,6 +647,49 @@ test('an Edit card API error keeps the draft and the card on the board', async (
   expect(state.updates).toHaveLength(2);
 });
 
+test('Escape closes only the open calendar, wherever focus is in it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date('2026-12-12T18:00:00Z'));
+  await mockColumnsApi(page, ['Work']);
+  await mockCardActions(page, structuredClone(actionCards));
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Edit card First card' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit card' });
+  const title = dialog.getByRole('textbox', { name: 'Title' });
+  const deadline = dialog.getByRole('button', { name: /^Deadline/ });
+  const calendar = page.getByRole('dialog', { name: 'Choose a deadline' });
+  await title.fill('Unsaved draft');
+
+  // Back on the Deadline button, which is outside the calendar popup.
+  await deadline.click();
+  await expect(calendar).toBeVisible();
+  // Today is the earliest day, so Previous month is disabled and two steps reach the button.
+  for (let step = 0; step < 2; step += 1) await page.keyboard.press('Shift+Tab');
+  await expect(deadline).toBeFocused();
+  await expect(calendar).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(calendar).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(deadline).toBeFocused();
+
+  // After a press on a part of the calendar that takes no focus of its own.
+  await deadline.click();
+  await calendar.getByRole('columnheader', { name: 'Monday' }).click();
+  await expect(calendar).toBeVisible();
+  // Focus stays on a day, so the arrow keys keep moving through the grid.
+  await page.keyboard.press('ArrowRight');
+  await expect(calendar.getByRole('button', { name: 'Sunday, December 13, 2026' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(calendar).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(deadline).toBeFocused();
+  await expect(title).toHaveValue('Unsaved draft');
+
+  // With the calendar gone, Escape closes the form as usual.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
 test('an overdue card keeps its deadline unless a new one from today is chosen', async ({
   page,
 }) => {
@@ -967,6 +1010,60 @@ test('a column created before switching boards lands only on its own board', asy
   releaseFirstList();
   await page.reload();
   await expect.poll(() => columnTitles(page)).toEqual(['A column', 'Created on A']);
+});
+
+test('a card saved after leaving its board is up to date on return', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockTwoBoardsApi(page);
+  const cardOf = (id: string, title: string): Card => ({
+    id,
+    title,
+    description: 'Details',
+    priority: 'low',
+    deadline: '2099-01-01',
+  });
+  const cardA = cardOf('card-a', 'Old title');
+  const cardB = cardOf('card-b', 'B card');
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/boards/*/columns/*/cards', (route) => {
+    const onSecondBoard = route.request().url().includes(secondBoardId);
+    return route.fulfill({ json: [onSecondBoard ? cardB : cardA] });
+  });
+  await page.route('**/api/boards/*/columns/*/cards/*', async (route) => {
+    Object.assign(cardA, route.request().postDataJSON() as Partial<Card>);
+    await held;
+    return route.fulfill({ json: cardA });
+  });
+  await openBoard(page);
+  await selectBoard(page, 'Second board', ['B column']);
+  await selectBoard(page, 'Project office', ['A column']);
+
+  await page.getByRole('button', { name: 'Edit card Old title' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit card' });
+  await dialog.getByRole('textbox', { name: 'Title' }).fill('New title');
+  const patched = page.waitForResponse((response) => response.request().method() === 'PATCH');
+  await dialog.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Second board' })).toBeVisible();
+  await expect(dialog).toBeHidden();
+
+  // The pending save belongs to the other board's card, so it does not lock this one's form.
+  await page.getByRole('button', { name: 'Edit card B card' }).click();
+  await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  release();
+  await (await patched).finished();
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  await page.goForward();
+  await expect(page.getByRole('heading', { level: 1, name: 'Project office' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New title' })).toBeVisible();
+  await expect(dialog).toBeHidden();
 });
 
 test('Back and Forward do not reopen a column modal left open on the board', async ({ page }) => {

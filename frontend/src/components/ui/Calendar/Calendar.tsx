@@ -38,8 +38,6 @@ export type CalendarProps = {
   today?: IsoDate;
   /** Moves focus to the selected (or first available) day when the calendar mounts. */
   autoFocus?: boolean;
-  /** Keys the calendar does not handle itself, e.g. Escape for a popover to close on. */
-  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   className?: string;
 };
 
@@ -55,7 +53,6 @@ export function Calendar({
   max,
   today,
   autoFocus = false,
-  onKeyDown,
   className,
 }: CalendarProps) {
   const id = useId();
@@ -109,10 +106,7 @@ export function Calendar({
       PageDown: () => addMonths(active, event.shiftKey ? 12 : 1),
     };
     const move = moves[event.key];
-    if (!move || !(event.target instanceof HTMLButtonElement) || !event.target.dataset.date) {
-      onKeyDown?.(event);
-      return;
-    }
+    if (!move || !(event.target instanceof HTMLButtonElement) || !event.target.dataset.date) return;
     event.preventDefault();
     moveFocus.current = true;
     setActive(clampDate(move(), min, max));

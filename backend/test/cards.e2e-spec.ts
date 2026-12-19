@@ -27,6 +27,10 @@ describe('Cards API', () => {
   const ownsColumn = (owner: string, board: string, column: string) =>
     owner === ownerId && board === boardId && column === columnId;
 
+  // Like a database, the mock stores and returns copies, so a change the service makes to a
+  // loaded card is only kept if it is saved.
+  const copy = (card: Card) => Object.assign(new Card(), card);
+
   const manager = {
     createQueryBuilder: () => {
       const query = {
@@ -42,14 +46,20 @@ describe('Cards API', () => {
     maximum: () => cards.at(-1)?.position ?? null,
     create: (_entity: typeof Card, values: Partial<Card>) => Object.assign(new Card(), values),
     save: (card: Card) => {
-      if (card.id) return Object.assign(card, { updatedAt: new Date() });
+      if (card.id) {
+        const index = cards.findIndex((item) => item.id === card.id);
+        expect(index).not.toBe(-1);
+        cards[index] = copy(Object.assign(card, { updatedAt: new Date() }));
+        return card;
+      }
       const saved = Object.assign(card, { id: randomUUID() });
-      cards.push(saved);
+      cards.push(copy(saved));
       return saved;
     },
     findOne: (_entity: typeof Card, options: { where: { id: string; columnId: string }; lock: object }) => {
       expect(options.lock).toEqual({ mode: 'for_no_key_update' });
-      return cards.find((card) => card.id === options.where.id && card.columnId === options.where.columnId) ?? null;
+      const found = cards.find((card) => card.id === options.where.id && card.columnId === options.where.columnId);
+      return found ? copy(found) : null;
     },
     find: (
       _entity: typeof Card,
@@ -57,7 +67,7 @@ describe('Cards API', () => {
     ) => {
       const { id, board } = options.where.column;
       expect(options.order).toEqual({ position: 'ASC' });
-      return ownsColumn(board.userId, board.id, id) ? cards : [];
+      return ownsColumn(board.userId, board.id, id) ? cards.map(copy) : [];
     },
   };
 

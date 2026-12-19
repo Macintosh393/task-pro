@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FocusEvent,
-  type KeyboardEvent,
-} from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent } from 'react';
 import { Calendar } from '../Calendar';
 import { formatDeadline, isIsoDate, utcToday, type IsoDate } from '../Calendar/calendar-dates';
 import { useFieldContext, useFieldProps } from '../FormField/field-context';
@@ -70,11 +62,6 @@ export function DatePicker({
   const popupId = `${generatedId}-calendar`;
   const labelledBy = field?.labelId ? `${field.labelId} ${valueId}` : undefined;
 
-  function close(returnFocus: boolean) {
-    setOpen(false);
-    if (returnFocus) triggerRef.current?.focus();
-  }
-
   // Placed before the first paint and again whenever the page or a container scrolls or the
   // window resizes, so the popup stays attached to the button.
   useLayoutEffect(() => {
@@ -114,21 +101,27 @@ export function DatePicker({
       // Modal tell it apart from a press meant to close the dialog.
       if (event.target instanceof HTMLDialogElement) event.preventDefault();
     }
+    // Listened on the document, not the popup: while the calendar is open focus can also be on
+    // the trigger or on the surrounding dialog, and Escape there must not close that dialog.
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      // Cancelling the key keeps a surrounding native dialog open: only the calendar closes.
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus();
+    }
     document.addEventListener('pointerdown', dismiss, true);
-    return () => document.removeEventListener('pointerdown', dismiss, true);
+    document.addEventListener('keydown', handleEscape, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('keydown', handleEscape, true);
+    };
   }, [open]);
 
   function handleBlur(event: FocusEvent<HTMLDivElement>) {
     const next = event.relatedTarget;
     if (open && next instanceof Node && !event.currentTarget.contains(next)) setOpen(false);
-  }
-
-  function handleCalendarKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'Escape') return;
-    // Cancelling the key keeps a surrounding native dialog open: only the calendar closes.
-    event.preventDefault();
-    event.stopPropagation();
-    close(true);
   }
 
   return (
@@ -171,6 +164,14 @@ export function DatePicker({
           id={popupId}
           role="dialog"
           aria-label={calendarLabel}
+          // A press on a part of the calendar that takes no focus of its own (e.g. a weekday)
+          // focuses the popup, so it does not count as focus moving away; the current day
+          // takes that focus over, so the keyboard carries on from the grid.
+          tabIndex={-1}
+          onFocus={(event) => {
+            if (event.target !== event.currentTarget) return;
+            event.currentTarget.querySelector<HTMLElement>('[data-date][tabindex="0"]')?.focus();
+          }}
           className="fixed z-20 rounded-lg shadow-field"
         >
           <Calendar
@@ -179,10 +180,10 @@ export function DatePicker({
             max={max}
             today={shownToday}
             autoFocus
-            onKeyDown={handleCalendarKeyDown}
             onChange={(day) => {
               onChange(day);
-              close(true);
+              setOpen(false);
+              triggerRef.current?.focus();
             }}
           />
         </div>

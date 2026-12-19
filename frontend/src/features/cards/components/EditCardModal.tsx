@@ -10,20 +10,21 @@ import type {
 import { CardForm } from './CardForm';
 
 export interface EditCardModalProps {
-  /** The card being edited, as the board shows it now; `null` keeps the modal closed. */
-  card: Card | null;
+  /** The card being edited, as the board shows it now. */
+  card: Card;
   scope: CardColumnScope;
   /** Today's date in UTC: the earliest deadline the calendar offers. */
   today: string;
   onClose: () => void;
 }
 
+/** Mounted per edited card, so a save still pending for one card never locks another's form. */
 export function EditCardModal({ card, scope, today, onClose }: EditCardModalProps) {
   const titleRef = useRef<HTMLInputElement>(null);
-  const updateCard = useUpdateCard(scope);
+  const updateCard = useUpdateCard();
   return (
     <Modal
-      open={card !== null}
+      open
       title="Edit card"
       size="compact"
       initialFocusRef={titleRef}
@@ -31,17 +32,13 @@ export function EditCardModal({ card, scope, today, onClose }: EditCardModalProp
       closeDisabled={updateCard.isPending}
       onClose={onClose}
     >
-      {card && (
-        <EditCardForm
-          // A fresh form per card, so it always starts from that card's current values.
-          key={card.id}
-          card={card}
-          today={today}
-          titleRef={titleRef}
-          save={(input) => updateCard.mutateAsync({ cardId: card.id, input })}
-          onSaved={onClose}
-        />
-      )}
+      <EditCardForm
+        card={card}
+        today={today}
+        titleRef={titleRef}
+        save={(input) => updateCard.mutateAsync({ scope, cardId: card.id, input })}
+        onSaved={onClose}
+      />
     </Modal>
   );
 }

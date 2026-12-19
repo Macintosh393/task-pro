@@ -42,7 +42,7 @@ AvatarUpload повертає File і дозволяє повторно вибр
 формату, preview URL та його звільнення виконує споживач.
 
 Modal використовує native dialog. `open` і `onClose` належать споживачу.
-Escape і кнопка закриття повертають фокус до trigger; backdrop не закриває modal.
+Escape, кнопка закриття і натискання на backdrop повертають фокус до trigger; `closeOnBackdropClick={false}` вимикає закриття через backdrop.
 `initialFocusRef` задає початковий фокус. Великі діалоги прокручуються в межах viewport.
 
 ## Figma та доступність

@@ -282,16 +282,13 @@ export function HomePage() {
           onClose={() => setAddingCard((current) => (current === addingCard ? null : current))}
         />
       )}
-      {validBoardId && (
+      {editingCard && editedCard && editingCard.boardId === openBoardId && (
         <EditCardModal
+          key={editedCard.id}
           card={editedCard}
-          scope={{
-            userId,
-            boardId: openBoardId,
-            columnId: editingCard?.columnId ?? '',
-          }}
+          scope={{ userId, boardId: editingCard.boardId, columnId: editingCard.columnId }}
           today={today}
-          onClose={() => setEditingCard(null)}
+          onClose={() => setEditingCard((current) => (current === editingCard ? null : current))}
         />
       )}
       {filtersOpen && (

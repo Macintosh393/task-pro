@@ -8,16 +8,19 @@ import {
 } from '../queries/card-queries';
 
 interface UpdateCardVariables {
+  scope: CardColumnScope;
   cardId: string;
   input: UpdateCardInput;
 }
 
-export function useUpdateCard(scope: CardColumnScope) {
+export function useUpdateCard() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ cardId, input }: UpdateCardVariables) => updateCard(scope, cardId, input),
+    mutationFn: ({ scope, cardId, input }: UpdateCardVariables) => updateCard(scope, cardId, input),
     // Not optimistic: the board keeps showing the saved card until the server accepts.
-    onSuccess: async (card) => {
+    // The column comes from the variables, not the hook: the user may leave the board while the
+    // request is pending, and the saved card still belongs to the list it was edited in.
+    onSuccess: async (card, { scope }) => {
       const queryKey = cardsKey(scope);
       // A read still in flight may have been answered before the save; its late response
       // must not bring the old values back.
