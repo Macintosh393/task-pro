@@ -223,14 +223,19 @@ it.each([
   expect(updateProfile).not.toHaveBeenCalled();
   // An invalid submit must not lock the form: the fields stay editable and Close works.
   expect(field(name).disabled).toBe(false);
-  expect(dom.host.querySelector<HTMLButtonElement>('button[aria-label="Close dialog"]')!.disabled).toBe(
-    false,
-  );
+  expect(
+    dom.host.querySelector<HTMLButtonElement>('button[aria-label="Close dialog"]')!.disabled,
+  ).toBe(false);
   await submit();
   expect(field(name).disabled).toBe(false);
-  act(() => dom.host.querySelector<HTMLButtonElement>('button[aria-label="Close dialog"]')!.click());
+  act(() =>
+    dom.host.querySelector<HTMLButtonElement>('button[aria-label="Close dialog"]')!.click(),
+  );
   expect(onClose).toHaveBeenCalledTimes(1);
-  type(field(name), name === 'password' ? '' : name === 'username' ? 'Before' : 'before@example.com');
+  type(
+    field(name),
+    name === 'password' ? '' : name === 'username' ? 'Before' : 'before@example.com',
+  );
   await submit();
   expect(updateProfile).toHaveBeenCalledTimes(1);
 });
@@ -240,11 +245,14 @@ it.each([
   ['1234567\u2764\uFE0F', true],
   ['123456\u2764\uFE0F', false],
   ['123456\u{1F600}', false],
-])('counts the password length like the server does: %j is accepted: %s', async (password, accepted) => {
-  type(field('password'), password);
-  await submit();
-  expect(updateProfile).toHaveBeenCalledTimes(accepted ? 1 : 0);
-});
+])(
+  'counts the password length like the server does: %j is accepted: %s',
+  async (password, accepted) => {
+    type(field('password'), password);
+    await submit();
+    expect(updateProfile).toHaveBeenCalledTimes(accepted ? 1 : 0);
+  },
+);
 
 it('saves an email address that the browser and the server accept but strict zod rejects', async () => {
   type(field('email'), 'A&B@example.com');
@@ -309,6 +317,49 @@ describe('avatar upload', () => {
         </QueryClientProvider>,
       ),
     );
+
+  // jsdom keeps the focus on a disabled input, so emulate Chromium dropping it to <body>.
+  function dropFocusToBody() {
+    const temporary = document.body.appendChild(document.createElement('button'));
+    temporary.focus();
+    temporary.remove();
+  }
+  const status = () => dom.host.querySelector('[role="status"]')!;
+
+  it('announces the upload progress and result in a polite live region', async () => {
+    expect(status().textContent).toBe('');
+    select(png());
+    expect(status().textContent).toBe('Uploading avatar…');
+    await act(async () => resolveUpload(stored));
+    expect(status().textContent).toBe('Avatar updated');
+    select(png());
+    expect(status().textContent).toBe('Uploading avatar…');
+    await act(async () => rejectUpload(failWith(503)));
+    expect(status().textContent).toBe('');
+    expect(alertText()).toContain('temporarily unavailable');
+  });
+
+  it('gives the focus back to the upload input that lost it while disabled', async () => {
+    fileInput().focus();
+    select(png());
+    // Chromium moves the focus to <body> when the focused input becomes disabled.
+    act(() => dropFocusToBody());
+    expect(document.activeElement).not.toBe(fileInput());
+    await act(async () => resolveUpload(stored));
+    expect(document.activeElement).toBe(fileInput());
+  });
+
+  it('restores the focus after a failed upload too, but does not steal it from another field', async () => {
+    fileInput().focus();
+    select(png());
+    act(() => dropFocusToBody());
+    await act(async () => rejectUpload(failWith(500)));
+    expect(document.activeElement).toBe(fileInput());
+    field('username').focus();
+    select(png());
+    await act(async () => rejectUpload(failWith(500)));
+    expect(document.activeElement).toBe(field('username'));
+  });
 
   it('accepts only the supported image types in the file picker', () => {
     expect(fileInput().accept).toBe('image/jpeg,image/png,image/webp');
@@ -395,16 +446,19 @@ describe('avatar upload', () => {
     [503, 'Avatar upload is temporarily unavailable. Please try again later.'],
     [502, 'Avatar upload is temporarily unavailable. Please try again later.'],
     [500, 'Could not upload your avatar. Please try again.'],
-  ])('reverts the preview and shows a message when the server answers %d', async (status, message) => {
-    select(png());
-    await act(async () => rejectUpload(failWith(status)));
-    expect(alertText()).toBe(message);
-    expect(avatarImage()).toBeNull();
-    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:preview-1');
-    expect(queryClient.getQueryData(AUTH_QUERY_KEY)).toEqual(user);
-    expect(fileInput().disabled).toBe(false);
-    expect(closeButton().disabled).toBe(false);
-  });
+  ])(
+    'reverts the preview and shows a message when the server answers %d',
+    async (status, message) => {
+      select(png());
+      await act(async () => rejectUpload(failWith(status)));
+      expect(alertText()).toBe(message);
+      expect(avatarImage()).toBeNull();
+      expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:preview-1');
+      expect(queryClient.getQueryData(AUTH_QUERY_KEY)).toEqual(user);
+      expect(fileInput().disabled).toBe(false);
+      expect(closeButton().disabled).toBe(false);
+    },
+  );
 
   it('keeps the stored avatar visible after a failed replacement and allows a retry', async () => {
     renderWith(stored);

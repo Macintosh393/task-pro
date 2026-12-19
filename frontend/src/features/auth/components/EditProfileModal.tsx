@@ -41,7 +41,10 @@ export function EditProfileModal({ user, onClose }: { user: User; onClose: () =>
   const [avatarError, setAvatarError] = useState('');
   // `base` is the stored avatar at selection time: once the user prop changes, the stored one takes over.
   const [avatarPreview, setAvatarPreview] = useState<{ src: string; base: string | null }>();
+  const [avatarStatus, setAvatarStatus] = useState('');
   const uploadingRef = useRef(false);
+  const avatarBox = useRef<HTMLDivElement>(null);
+  const restoreUploadFocus = useRef(false);
   const previewUrl = useRef<string>(undefined);
   const submitting = useRef(false);
   const mounted = useRef(true);
@@ -64,6 +67,13 @@ export function EditProfileModal({ user, onClose }: { user: User; onClose: () =>
     return Boolean(authQuery && findAuthQuery() === authQuery && currentUser?.id === user.id);
   };
 
+  // The file input is disabled during the upload, and Chromium then drops its focus to <body>; give it back.
+  useEffect(() => {
+    if (uploading || !restoreUploadFocus.current) return;
+    restoreUploadFocus.current = false;
+    avatarBox.current?.querySelector<HTMLInputElement>('input[type="file"]')?.focus();
+  }, [uploading]);
+
   const replacePreview = (file?: File) => {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = file ? URL.createObjectURL(file) : undefined;
@@ -77,12 +87,16 @@ export function EditProfileModal({ user, onClose }: { user: User; onClose: () =>
     if (uploadingRef.current || submitting.current) return;
     const problem = validateAvatarFile(file);
     if (problem) {
+      setAvatarStatus('');
       setAvatarError(problem);
       return;
     }
     setAvatarError('');
+    restoreUploadFocus.current =
+      document.activeElement === avatarBox.current?.querySelector('input[type="file"]');
     uploadingRef.current = true;
     setUploading(true);
+    setAvatarStatus('Uploading avatar…');
     replacePreview(file);
     const authQuery = findAuthQuery();
     let stored = false;
@@ -93,14 +107,21 @@ export function EditProfileModal({ user, onClose }: { user: User; onClose: () =>
       if (!isCurrentSession(authQuery)) return;
       queryClient.setQueryData(AUTH_QUERY_KEY, updatedUser);
       stored = true;
+      if (mounted.current) setAvatarStatus('Avatar updated');
     } catch (failure) {
-      if (mounted.current) setAvatarError(avatarUploadError(failure));
+      if (mounted.current) {
+        setAvatarStatus('');
+        setAvatarError(avatarUploadError(failure));
+      }
     } finally {
       uploadingRef.current = false;
       if (mounted.current) {
         // After a failure the previous avatar comes back. After a success the preview stays until the user
         // prop delivers the stored avatar, so the picture never blinks; it is revoked on the next change or unmount.
-        if (!stored) replacePreview();
+        if (!stored) {
+          replacePreview();
+          setAvatarStatus('');
+        }
         setUploading(false);
       }
     }
@@ -174,7 +195,7 @@ export function EditProfileModal({ user, onClose }: { user: User; onClose: () =>
         }}
         className="flex flex-col gap-3.5"
       >
-        <div className="mb-[11px] flex flex-col items-center">
+        <div ref={avatarBox} className="-mb-[9px] flex flex-col items-center">
           <AvatarUpload
             name={user.username}
             src={avatarSource}
@@ -185,6 +206,9 @@ export function EditProfileModal({ user, onClose }: { user: User; onClose: () =>
             className={uploading ? 'opacity-60' : undefined}
             onFileSelect={(file) => void selectAvatar(file)}
           />
+          <p role="status" className="sr-only">
+            {avatarStatus}
+          </p>
           {avatarError && (
             <p role="alert" className="mt-1 text-center text-sm text-text-error wrap-anywhere">
               {avatarError}
