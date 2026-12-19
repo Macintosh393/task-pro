@@ -7,6 +7,15 @@ import { setupDomTest } from '../../../test/setupDomTest';
 
 const dom = setupDomTest();
 
+it('accepts any image by default and the types given by the consumer', () => {
+  act(() => dom.root.render(<AvatarUpload name="Profile" onFileSelect={vi.fn()} />));
+  expect(dom.host.querySelector('input')!.accept).toBe('image/*');
+  act(() =>
+    dom.root.render(<AvatarUpload name="Profile" accept="image/png" onFileSelect={vi.fn()} />),
+  );
+  expect(dom.host.querySelector('input')!.accept).toBe('image/png');
+});
+
 it('passes selected avatar files to the consumer and handles image failure', () => {
   const selected = vi.fn();
   act(() => dom.root.render(<AvatarUpload name="Profile" onFileSelect={selected} />));

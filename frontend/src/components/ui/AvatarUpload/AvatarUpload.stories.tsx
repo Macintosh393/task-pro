@@ -11,12 +11,19 @@ const meta = {
     src: { control: 'text' },
     disabled: { control: 'boolean' },
     uploadLabel: { control: 'text' },
+    accept: { control: 'text' },
   },
   parameters: { layout: 'centered' },
 } satisfies Meta<typeof AvatarUpload>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
+export const RestrictedTypes: Story = {
+  args: { accept: 'image/jpeg,image/png,image/webp' },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('input')!.accept).toBe('image/jpeg,image/png,image/webp');
+  },
+};
 export const Disabled: Story = { args: { disabled: true } };
 export const SelectFile: Story = {
   play: async ({ canvasElement, args }) => {
