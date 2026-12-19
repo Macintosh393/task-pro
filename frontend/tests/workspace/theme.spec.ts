@@ -78,28 +78,75 @@ test('falls back to the dark theme when the profile theme is unknown', async ({ 
   await expect(html(page)).toHaveAttribute('data-theme', 'dark');
 });
 
-for (const theme of ['dark', 'light', 'violet']) {
-  test(`restores the previous ${theme} theme and announces a failed save`, async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    const profile = await mockProfile(page, theme);
-    await page.goto('/home');
-    await expect(html(page)).toHaveAttribute('data-theme', theme);
-    profile.failNext = true;
+const alertText = 'Could not save your theme. The previous theme was restored.';
 
-    await pick(page, theme === 'light' ? 'Violet' : 'Light');
+for (const width of [320, 375, 768, 1440]) {
+  for (const theme of ['dark', 'light', 'violet']) {
+    test(`restores the previous ${theme} theme and announces a failed save at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const profile = await mockProfile(page, theme);
+      await page.goto('/home');
+      await expect(html(page)).toHaveAttribute('data-theme', theme);
+      profile.failNext = true;
 
-    const alert = page.getByRole('alert');
-    await expect(alert).toHaveText('Could not save your theme. The previous theme was restored.');
-    await expect(html(page)).toHaveAttribute('data-theme', theme);
-    expect(profile.stored.theme).toBe(theme);
-    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+      await pick(page, theme === 'light' ? 'Violet' : 'Light');
 
-    profile.failNext = false;
-    await pick(page, theme === 'light' ? 'Violet' : 'Light');
-    await expect(alert).toHaveCount(0);
-    await expect(html(page)).toHaveAttribute('data-theme', theme === 'light' ? 'violet' : 'light');
-  });
+      const alert = page.getByRole('alert');
+      await expect(alert).toContainText(alertText);
+      await expect(html(page)).toHaveAttribute('data-theme', theme);
+      expect(profile.stored.theme).toBe(theme);
+      const box = (await alert.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(await page.locator('html').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+        true,
+      );
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+      profile.failNext = false;
+      await pick(page, theme === 'light' ? 'Violet' : 'Light');
+      await expect(alert).toHaveCount(0);
+      await expect(html(page)).toHaveAttribute(
+        'data-theme',
+        theme === 'light' ? 'violet' : 'light',
+      );
+    });
+  }
 }
+
+test('a failed save can be dismissed and is not announced again when the menu opens', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const profile = await mockProfile(page, 'dark');
+  await page.goto('/home');
+  await expect(html(page)).toHaveAttribute('data-theme', 'dark');
+  profile.failNext = true;
+  const alert = page.getByRole('alert');
+
+  await pick(page, 'Light');
+  await expect(alert).toBeVisible();
+  await trigger(page).click();
+  await expect(page.getByRole('menu')).toBeVisible();
+  await expect(alert).toHaveCount(1);
+  // Visually hidden (1px), but still the same live region.
+  await expect.poll(async () => (await alert.boundingBox())?.width).toBeLessThanOrEqual(1);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(alert).toBeVisible();
+
+  await page.getByRole('button', { name: 'Dismiss theme error' }).click();
+  await expect(alert).toHaveCount(0);
+  await expect(trigger(page)).toBeFocused();
+
+  await pick(page, 'Light');
+  await expect(alert).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(alert).toHaveCount(0);
+  expect(profile.patches).toEqual([{ theme: 'light' }, { theme: 'light' }]);
+});
 
 test('rapid choices are saved one at a time and end in the last one', async ({ page }) => {
   const profile = await mockProfile(page, 'dark');

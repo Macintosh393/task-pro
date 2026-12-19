@@ -127,6 +127,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           running: false,
         };
       }
+      // Nothing is in flight, so the profile in the cache is the truth: it may have changed elsewhere
+      // (profile or avatar response, refetch) since the last save.
+      if (!current.running) current.confirmed = current.desired = normalizeTheme(currentUser.theme);
       current.desired = next;
       // A running loop sends the newest choice after the request in flight; otherwise start one.
       if (!current.running && next !== current.confirmed) void saveChoices(current);
@@ -134,5 +137,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     [queryClient, findAuthQuery, saveChoices],
   );
 
-  return <ThemeContext value={{ theme, setTheme, error }}>{children}</ThemeContext>;
+  const clearError = useCallback(() => setError(null), []);
+
+  return <ThemeContext value={{ theme, setTheme, error, clearError }}>{children}</ThemeContext>;
 }

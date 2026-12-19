@@ -238,6 +238,36 @@ describe('ThemeProvider', () => {
     expect(cachedUser()).toMatchObject({ theme: 'dark' });
   });
 
+  it('saves a choice again when the profile theme changed elsewhere after the last save', async () => {
+    await mount(userA);
+    vi.mocked(updateTheme).mockResolvedValueOnce({ ...userA, theme: 'light' });
+    await act(async () => theme().setTheme('light'));
+    expect(cachedUser()).toMatchObject({ theme: 'light' });
+
+    // Another response (profile, avatar, refetch, another tab) brings a different stored theme.
+    await setAuthUser({ ...userA, theme: 'violet' });
+    expect(applied()).toBe('violet');
+    vi.mocked(updateTheme).mockResolvedValueOnce({ ...userA, theme: 'light' });
+
+    await act(async () => theme().setTheme('light'));
+
+    expect(vi.mocked(updateTheme).mock.calls).toEqual([['light'], ['light']]);
+    expect(applied()).toBe('light');
+    expect(cachedUser()).toMatchObject({ theme: 'light' });
+  });
+
+  it('dismisses the error with clearError', async () => {
+    await mount(userA);
+    vi.mocked(updateTheme).mockRejectedValueOnce(new Error('Network Error'));
+    await act(async () => theme().setTheme('light'));
+    expect(theme().error).toBe(THEME_SAVE_ERROR);
+
+    await act(async () => theme().clearError());
+
+    expect(theme().error).toBeNull();
+    expect(applied()).toBe('dark');
+  });
+
   it('restores the last stored theme when a later save fails', async () => {
     await mount(userA);
     const first = deferred();

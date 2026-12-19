@@ -8,6 +8,8 @@ export interface ThemeContextType {
   setTheme: (theme: Theme) => void;
   /** Set when saving the last choice failed and the previous theme was restored. */
   error: string | null;
+  /** Dismisses the error; the next choice clears it too. */
+  clearError: () => void;
 }
 
 export const ThemeContext = createContext<ThemeContextType | undefined>(undefined);

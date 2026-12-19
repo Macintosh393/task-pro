@@ -80,7 +80,7 @@ export function AppShell({ header, sidebar, children }: AppShellProps) {
         </aside>
       )}
       <div className="app-shell__workspace flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="app-shell__header flex min-h-[60px] shrink-0 items-center gap-2 bg-surface-header px-5 py-2 min-[768px]:min-h-[68px] min-[768px]:px-8 min-[1440px]:px-6">
+        <header className="app-shell__header relative flex min-h-[60px] shrink-0 items-center gap-2 bg-surface-header px-5 py-2 min-[768px]:min-h-[68px] min-[768px]:px-8 min-[1440px]:px-6">
           {header({
             menuButtonProps: {
               ref: menuRef,

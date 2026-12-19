@@ -8,7 +8,13 @@ import { ThemePicker } from './ThemePicker';
 const dom = setupDomTest();
 
 function render(value: Partial<ThemeContextType> = {}) {
-  const context: ThemeContextType = { theme: 'dark', setTheme: vi.fn(), error: null, ...value };
+  const context: ThemeContextType = {
+    theme: 'dark',
+    setTheme: vi.fn(),
+    error: null,
+    clearError: vi.fn(),
+    ...value,
+  };
   const show = (next: ThemeContextType) =>
     act(() =>
       dom.root.render(
@@ -91,16 +97,49 @@ describe('ThemePicker', () => {
     expect(dom.host.querySelector('[role="menu"]')).toBeNull();
   });
 
-  it('announces a failed save near the picker while the menu is closed', () => {
-    const { context, show } = render();
-    expect(dom.host.querySelector('[role="alert"]')).toBeNull();
+  describe('failed save', () => {
+    const message = 'Could not save your theme. The previous theme was restored.';
+    const alert = () => dom.host.querySelector('[role="alert"]');
 
-    show({ ...context, error: 'Could not save your theme. The previous theme was restored.' });
+    it('is announced near the picker and stays mounted, visually hidden, while the menu is open', () => {
+      const { context, show } = render();
+      expect(alert()).toBeNull();
 
-    expect(dom.host.querySelector('[role="alert"]')?.textContent).toBe(
-      'Could not save your theme. The previous theme was restored.',
-    );
-    act(() => trigger().click());
-    expect(dom.host.querySelector('[role="alert"]')).toBeNull();
+      show({ ...context, error: message });
+      const element = alert();
+      expect(element?.textContent).toBe(message);
+      expect(element?.classList.contains('sr-only')).toBe(false);
+
+      act(() => trigger().click());
+      expect(alert()).toBe(element);
+      expect(element?.classList.contains('sr-only')).toBe(true);
+
+      press(items()[1], 'Escape');
+      expect(alert()).toBe(element);
+      expect(element?.classList.contains('sr-only')).toBe(false);
+    });
+
+    it('is dismissed with its button, which returns the focus to the trigger', () => {
+      const { context } = render({ error: message });
+      const dismiss = dom.host.querySelector<HTMLButtonElement>(
+        'button[aria-label="Dismiss theme error"]',
+      )!;
+
+      act(() => dismiss.click());
+
+      expect(context.clearError).toHaveBeenCalledOnce();
+      expect(document.activeElement).toBe(trigger());
+    });
+
+    it('is dismissed with Escape when the menu is closed, but Escape only closes an open menu', () => {
+      const { context } = render({ error: message });
+
+      press(document.body, 'Escape');
+      expect(context.clearError).toHaveBeenCalledOnce();
+
+      act(() => trigger().click());
+      press(items()[0], 'Escape');
+      expect(context.clearError).toHaveBeenCalledOnce();
+    });
   });
 });

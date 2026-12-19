@@ -45,7 +45,11 @@ function StoryTheme({ children }: { children: ReactNode }) {
   const setTheme = (next: Theme) => {
     document.documentElement.dataset.theme = next;
   };
-  return <ThemeContext value={{ theme, setTheme, error: null }}>{children}</ThemeContext>;
+  return (
+    <ThemeContext value={{ theme, setTheme, error: null, clearError: () => {} }}>
+      {children}
+    </ThemeContext>
+  );
 }
 
 const meta = {
