@@ -1,18 +1,22 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
 import type { JwtService } from '@nestjs/jwt';
 
-import { JwtAuthGuard } from './jwt-auth.guard.js';
+import { JwtAuthGuard, SESSION_USER_HEADER } from './jwt-auth.guard.js';
 import type { JwtPayload } from './jwt-payload.interface.js';
 
-function createMockExecutionContext(authorization?: string, cookies?: Record<string, unknown>) {
+function createMockExecutionContext(
+  authorization?: string,
+  cookies?: Record<string, unknown>,
+  extraHeaders: Record<string, string | string[]> = {},
+) {
   const request: {
-    headers: { authorization?: string };
+    headers: Record<string, string | string[] | undefined>;
     cookies?: Record<string, unknown>;
     user?: JwtPayload;
   } = {
-    headers: {},
+    headers: { ...extraHeaders },
     cookies,
   };
 
@@ -174,6 +178,75 @@ describe('JwtAuthGuard', () => {
       expect(result).toBe(true);
       expect(jwtService.verifyAsync).toHaveBeenCalledWith('token');
       expect(request.user).toEqual(mockPayload);
+    });
+  });
+
+  describe('session user header', () => {
+    it('should pass when the header names the token owner', async () => {
+      const { context, request } = createMockExecutionContext(
+        undefined,
+        { accessToken: 'some.token' },
+        {
+          [SESSION_USER_HEADER]: 'user-123',
+        },
+      );
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(request.user).toEqual(mockPayload);
+    });
+
+    it('should reject with 409 and leave request.user unset when the header names another user', async () => {
+      const { context, request } = createMockExecutionContext(
+        undefined,
+        { accessToken: 'some.token' },
+        {
+          [SESSION_USER_HEADER]: 'user-456',
+        },
+      );
+
+      const error = await guard.canActivate(context).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getResponse()).toEqual({
+        statusCode: 409,
+        message: 'The session belongs to another user',
+        error: 'SESSION_USER_MISMATCH',
+      });
+      expect(request.user).toBeUndefined();
+    });
+
+    it('should reject a repeated header even when one value matches', async () => {
+      const { context } = createMockExecutionContext(
+        undefined,
+        { accessToken: 'some.token' },
+        {
+          [SESSION_USER_HEADER]: ['user-123', 'user-456'],
+        },
+      );
+
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('should keep 401 ahead of the session check for an invalid token', async () => {
+      jwtService.verifyAsync.mockRejectedValue(new Error('jwt expired'));
+      const { context } = createMockExecutionContext(
+        undefined,
+        { accessToken: 'expired.token' },
+        {
+          [SESSION_USER_HEADER]: 'user-456',
+        },
+      );
+
+      await expect(guard.canActivate(context)).rejects.toThrow(
+        new UnauthorizedException('Token is invalid or expired'),
+      );
+    });
+
+    it('should ignore the header on public routes', async () => {
+      reflector.getAllAndOverride.mockReturnValue(true);
+      const { context } = createMockExecutionContext(undefined, undefined, { [SESSION_USER_HEADER]: 'user-456' });
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
     });
   });
 });

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
+import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { setupDomTest } from '../../../test/setupDomTest';
@@ -136,4 +137,30 @@ it('shows an error and allows closing and retrying after a failed save', async (
   expect(updateProfile).toHaveBeenCalledTimes(2);
   await act(async () => resolveSave(updated));
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+function conflict(error: string) {
+  const config = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig;
+  return new AxiosError('Conflict', '409', config, null, {
+    data: { statusCode: 409, error },
+    status: 409,
+    statusText: 'Conflict',
+    headers: new AxiosHeaders(),
+    config,
+  });
+}
+
+it('reports a taken email on an email conflict', async () => {
+  submit();
+  await act(async () => rejectSave(conflict('Conflict')));
+  expect(dom.host.textContent).toContain('This email is already registered.');
+});
+
+it('does not blame the email when another tab switched accounts', async () => {
+  submit();
+  await act(async () => rejectSave(conflict('SESSION_USER_MISMATCH')));
+  expect(dom.host.textContent).not.toContain('This email is already registered.');
+  expect(dom.host.querySelector('[role="alert"]')?.textContent).toContain(
+    'Your account changed in another tab',
+  );
 });
