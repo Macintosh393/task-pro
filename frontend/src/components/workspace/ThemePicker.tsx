@@ -8,6 +8,7 @@ export function ThemePicker() {
   const trigger = useRef<HTMLButtonElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const alert = useRef<HTMLDivElement>(null);
   const id = useId();
 
   useEffect(() => {
@@ -20,14 +21,25 @@ export function ThemePicker() {
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [open]);
 
-  // Escape dismisses the error from anywhere (it has no timeout, so it must be dismissible).
+  // The error has no timeout, so it must be dismissible: Escape (unless something else already used it or a
+  // modal dialog/drawer is open, whose own Escape must not also clear it) or a press outside it, which also
+  // keeps the controls under the overlay (such as Filters) reachable.
   useEffect(() => {
-    if (!error || open) return;
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') clearError();
+    if (!error) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || open || event.defaultPrevented) return;
+      if (document.querySelector('dialog[open]')) return;
+      clearError();
     };
-    document.addEventListener('keydown', dismiss);
-    return () => document.removeEventListener('keydown', dismiss);
+    const onPointerDown = (event: PointerEvent) => {
+      if (!alert.current?.contains(event.target as Node)) clearError();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
   }, [error, open, clearError]);
 
   function close() {
@@ -123,6 +135,7 @@ export function ThemePicker() {
       </div>
       {error && (
         <div
+          ref={alert}
           role="alert"
           // Mounted while the menu is open too (visually hidden), so closing the menu does not announce it again.
           className={

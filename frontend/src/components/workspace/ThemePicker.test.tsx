@@ -141,5 +141,44 @@ describe('ThemePicker', () => {
       press(items()[0], 'Escape');
       expect(context.clearError).toHaveBeenCalledOnce();
     });
+
+    it('ignores an Escape that was already handled or that belongs to an open dialog', () => {
+      const { context } = render({ error: message });
+
+      const handled = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      document.body.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+      act(() => {
+        document.body.dispatchEvent(handled);
+      });
+      expect(context.clearError).not.toHaveBeenCalled();
+
+      const dialog = document.createElement('dialog');
+      dialog.setAttribute('open', '');
+      document.body.append(dialog);
+      press(dialog, 'Escape');
+      expect(context.clearError).not.toHaveBeenCalled();
+
+      dialog.remove();
+      press(document.body, 'Escape');
+      expect(context.clearError).toHaveBeenCalledOnce();
+    });
+
+    it('is dismissed by a pointer press outside it, but not by a press inside it', () => {
+      const { context } = render({ error: message });
+      const press = (target: Element) =>
+        act(() => {
+          target.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        });
+
+      press(dom.host.querySelector('[role="alert"] p')!);
+      expect(context.clearError).not.toHaveBeenCalled();
+
+      press(document.body);
+      expect(context.clearError).toHaveBeenCalledOnce();
+    });
   });
 });

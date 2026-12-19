@@ -128,7 +128,9 @@ test('a failed save can be dismissed and is not announced again when the menu op
 
   await pick(page, 'Light');
   await expect(alert).toBeVisible();
-  await trigger(page).click();
+  // By keyboard: a pointer press outside the alert dismisses it.
+  await trigger(page).focus();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('menu')).toBeVisible();
   await expect(alert).toHaveCount(1);
   // Visually hidden (1px), but still the same live region.
@@ -146,6 +148,30 @@ test('a failed save can be dismissed and is not announced again when the menu op
   await page.keyboard.press('Escape');
   await expect(alert).toHaveCount(0);
   expect(profile.patches).toEqual([{ theme: 'light' }, { theme: 'light' }]);
+});
+
+test('a failed save is dismissed by a press outside it, but not by the Escape of a dialog', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const profile = await mockProfile(page, 'dark');
+  await page.goto('/home');
+  await expect(html(page)).toHaveAttribute('data-theme', 'dark');
+  profile.failNext = true;
+  const alert = page.getByRole('alert');
+  await pick(page, 'Light');
+  await expect(alert).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit profile: Theme user' }).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Edit profile' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).not.toBeVisible();
+  await expect(alert).toBeVisible();
+
+  await page.getByRole('region', { name: 'Board canvas' }).click({ position: { x: 200, y: 250 } });
+  await expect(alert).toHaveCount(0);
 });
 
 test('rapid choices are saved one at a time and end in the last one', async ({ page }) => {
