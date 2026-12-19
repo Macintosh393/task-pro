@@ -1,9 +1,16 @@
 import { apiClient } from '../../../lib/api-client';
+import type { Theme } from '../../theme/theme';
 import type { User } from '../types';
 import type { ProfileUpdate } from '../validation/profile.schema';
 
 export async function updateProfile(data: ProfileUpdate): Promise<User> {
   const response = await apiClient.patch<User>('/users/me', data);
+  return response.data;
+}
+
+/** Stores the selected theme in the profile and returns the updated user. */
+export async function updateTheme(theme: Theme): Promise<User> {
+  const response = await apiClient.patch<User>('/users/me/theme', { theme });
   return response.data;
 }
 

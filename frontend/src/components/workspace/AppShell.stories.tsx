@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { readAppliedTheme, ThemeContext, type Theme } from '../../features/theme';
 import { WorkspaceView } from './WorkspaceView';
 import type { WorkspaceActiveBoard, WorkspaceColumn, WorkspaceViewProps } from './workspace-types';
 
@@ -32,11 +33,30 @@ function SelectableView(props: WorkspaceViewProps) {
   );
 }
 
+function subscribeToTheme(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  return () => observer.disconnect();
+}
+
+/** Story-only theme context: the Storybook toolbar owns `html[data-theme]`, the picker follows and writes it. */
+function StoryTheme({ children }: { children: ReactNode }) {
+  const theme = useSyncExternalStore(subscribeToTheme, readAppliedTheme);
+  const setTheme = (next: Theme) => {
+    document.documentElement.dataset.theme = next;
+  };
+  return <ThemeContext value={{ theme, setTheme, error: null }}>{children}</ThemeContext>;
+}
+
 const meta = {
   title: 'Workspace/AppShell',
   component: WorkspaceView,
   parameters: { layout: 'fullscreen' },
-  render: (args) => <SelectableView {...args} />,
+  render: (args) => (
+    <StoryTheme>
+      <SelectableView {...args} />
+    </StoryTheme>
+  ),
   args: {
     user: { username: 'Workspace user', email: 'workspace@example.test' },
   },

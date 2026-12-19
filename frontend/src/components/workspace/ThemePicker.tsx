@@ -1,20 +1,9 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { THEMES, useTheme } from '../../features/theme';
 import { Button } from '../ui';
 
-const themes = ['light', 'dark', 'violet'] as const;
-type Theme = (typeof themes)[number];
-function getTheme(): Theme {
-  const value = document.documentElement.dataset.theme;
-  return themes.find((theme) => theme === value) ?? 'dark';
-}
-function subscribe(onChange: () => void) {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  return () => observer.disconnect();
-}
-
 export function ThemePicker() {
-  const theme = useSyncExternalStore(subscribe, getTheme);
+  const { theme, setTheme, error } = useTheme();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -101,7 +90,7 @@ export function ThemePicker() {
             items[next]?.focus();
           }}
         >
-          {themes.map((value) => (
+          {THEMES.map((value) => (
             <Button
               key={value}
               variant="ghost"
@@ -111,7 +100,7 @@ export function ThemePicker() {
               tabIndex={theme === value ? 0 : -1}
               className="min-h-[25px] w-full justify-start rounded-sm border-0 p-0 leading-[21px] font-normal aria-checked:text-icon-action-active aria-checked:underline aria-checked:decoration-2 aria-checked:underline-offset-4 [html[data-theme=light]_&]:aria-checked:text-primary"
               onClick={() => {
-                document.documentElement.dataset.theme = value;
+                setTheme(value);
                 close();
               }}
             >
@@ -119,6 +108,14 @@ export function ThemePicker() {
             </Button>
           ))}
         </div>
+      )}
+      {error && !open && (
+        <p
+          role="alert"
+          className="absolute top-full right-0 z-20 mt-1 w-max max-w-[min(18rem,calc(100vw-2rem))] rounded-lg border border-field-accent bg-surface-filters px-3 py-2 text-sm text-text-error shadow-field wrap-anywhere [html[data-theme=violet]_&]:border-avatar-surface"
+        >
+          {error}
+        </p>
       )}
     </div>
   );

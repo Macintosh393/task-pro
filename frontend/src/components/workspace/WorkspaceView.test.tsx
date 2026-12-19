@@ -2,9 +2,10 @@
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setupDomTest } from '../../test/setupDomTest';
+import { StaticThemeProvider } from '../../test/StaticThemeProvider';
 import { WorkspaceView } from './WorkspaceView';
 
-const dom = setupDomTest();
+const dom = setupDomTest({ wrapper: StaticThemeProvider });
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({

@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './query-client';
 import { router } from './router';
 import { AuthProvider, useAuth } from '../features/auth';
+import { ThemeProvider } from '../features/theme';
 import { SessionLoader } from '../components/feedback/session-loader';
 
 function InnerApp() {
@@ -19,7 +20,9 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <InnerApp />
+        <ThemeProvider>
+          <InnerApp />
+        </ThemeProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

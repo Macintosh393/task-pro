@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import type { Card } from '../../src/features/cards/queries/card-queries';
+import { mockThemeApi } from './theme-api';
 
 const user = {
   id: 'test-user',
@@ -63,6 +64,7 @@ async function mockColumnsApi(page: Page, titles: string[] = []) {
     updateError: null as null | { status: number; json: unknown },
     abortUpdate: false,
   };
+  await mockThemeApi(page, user);
   await page.route('**/api/users/me', (route) => route.fulfill({ status: 200, json: user }));
   await page.route('**/api/auth/refresh', (route) => route.fulfill({ status: 401, json: {} }));
   await page.route('**/api/boards', (route) => route.fulfill({ status: 200, json: [board] }));

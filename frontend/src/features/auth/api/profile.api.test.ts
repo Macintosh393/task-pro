@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { apiClient } from '../../../lib/api-client';
-import { updateProfile, uploadAvatar } from './profile.api';
+import { updateProfile, updateTheme, uploadAvatar } from './profile.api';
 
 vi.mock('../../../lib/api-client', () => ({ apiClient: { patch: vi.fn() } }));
 
@@ -15,6 +15,15 @@ it('updateProfile patches /users/me with the given data', async () => {
     username: 'a',
     email: 'a@example.com',
   });
+});
+
+it('updateTheme patches /users/me/theme with only the theme', async () => {
+  const updated = { ...user, theme: 'violet' };
+  vi.mocked(apiClient.patch).mockResolvedValueOnce({ data: updated });
+
+  await expect(updateTheme('violet')).resolves.toEqual(updated);
+
+  expect(apiClient.patch).toHaveBeenCalledExactlyOnceWith('/users/me/theme', { theme: 'violet' });
 });
 
 it('uploadAvatar sends the file as the "avatar" field of a FormData body', async () => {

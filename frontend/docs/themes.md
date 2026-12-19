@@ -4,17 +4,31 @@
 
 ## Контракт
 
-AppHeader має `ThemePicker`: Light / Dark / Violet змінюють єдиний `html[data-theme]` без перезавантаження. Поточна тема читається з цього атрибута; окремої копії theme state немає. Меню підтримує Enter/Space, стрілки, Home/End, Escape з поверненням фокуса, Tab і закриття ззовні. Список має source розмір 100×107px із рядками 25px; trigger зберігає hit area 44px. Поточна тема позначена акцентом і підкресленням; у Light темний текст зберігає контраст замість source світло-зеленого. Persistence та backend policy залишаються в #35.
+AppHeader має `ThemePicker`: Light / Dark / Violet змінюють єдиний `html[data-theme]` без перезавантаження. Поточну тему веде `ThemeProvider`, а `ThemePicker` читає й змінює її лише через `useTheme()` ([профільна тема](#профільна-тема)); окремого читання атрибута чи MutationObserver немає. Меню підтримує Enter/Space, стрілки, Home/End, Escape з поверненням фокуса, Tab і закриття ззовні. Список має source розмір 100×107px із рядками 25px; trigger зберігає hit area 44px. Поточна тема позначена акцентом і підкресленням; у Light темний текст зберігає контраст замість source світло-зеленого.
 
 `src/index.css` імпортує `src/styles/palette.css` і `src/styles/themes.css` для застосунку та `.storybook/preview.ts`. Storybook React/Vite використовує існуючий Vite config з Tailwind 4. `Foundation/Theme tokens` читає назви токенів із `themes.css?raw` і показує їх як swatch grid зі спільним Poppins. Width/offset focus ring і shadow виключені, бо це не кольори. Окремого keyboard-focus specimen у цій story немає; focus перевіряють component stories та browser tests.
 
-Теми задаються **на html**: `document.documentElement.dataset.theme = 'dark'` (також `light`, `violet`). HTML застосунку починає з Dark; CSS має Dark fallback. Toolbar Dark / Light / Violet використовує `withThemeByDataAttribute` на html preview iframe. Менеджер Storybook має власний UI; теми застосовуються до preview. App theme picker описаний вище; storage та profileAPI policy належать #35.
+Теми задаються **на html**: `document.documentElement.dataset.theme = 'dark'` (також `light`, `violet`). HTML застосунку починає з Dark; CSS має Dark fallback. Toolbar Dark / Light / Violet використовує `withThemeByDataAttribute` на html preview iframe. Менеджер Storybook має власний UI; теми застосовуються до preview. App theme picker і збереження теми в профілі описані вище та в розділі [Профільна тема](#профільна-тема). Storybook не має `ThemeProvider`: story `Workspace/AppShell` дає власний story-only `ThemeContext`, який стежить за toolbar і пише `data-theme` напряму.
 
 Компоненти споживають семантичні ролі, наприклад `background: var(--surface-card); color: var(--text-primary); border-color: var(--border-subtle)`. У TSX використовуйте Tailwind semantic utilities на кшталт `bg-surface-card text-primary` або arbitrary utilities для наявних токенів. Семантичні utilities визначає `src/styles/tailwind-theme.css` через `@theme inline`. [Правила стилізації](../../AGENTS.md) визначені на рівні репозиторію. Не вставляйте raw hex чи palette tokens безпосередньо в продуктову компоненту. Sidebar використовує `--text-sidebar` на `--surface-sidebar`, а не content text.
 
 Palette — сирі кольори; themes — рольове відображення. Назви семантичних токенів **наші**, це не оригінальні Figma variable names. Додаючи роль: перевірте конкретний source node, додайте palette value лише за потреби, визначте роль в усіх трьох темах, запишіть provenance або derived/open, перевірте контраст на фактичній поверхні. Не підміняйте рольовий alpha глобальним opacity.
 
 `--action-neutral`, `--action-on-neutral` і `--action-neutral-hover` мають однакові значення в усіх темах: #161616, #ffffff і #1f1f1f. Neutral Button локально відображає foreground/background на `--button-icon-surface`/`--button-icon-ink`, не змінюючи theme colors інших boxed-plus consumers. Джерела та погоджені відхилення: [чорна кнопка](ui-kit.md#чорна-кнопка).
+
+## Профільна тема
+
+Збереження вибору (issue #35). `ThemeProvider` (`src/features/theme`) стоїть усередині `AuthProvider` і є **єдиним власником** `html[data-theme]`: решта коду теми не пише, а викликає `useTheme()` → `{ theme, setTheme, error }`.
+
+- **Допустимі значення:** `light`, `dark`, `violet` (`THEMES`; на backend — `backend/src/users/theme.ts`). **Fallback** для відсутнього чи невідомого значення — `dark`: це default колонки `users.theme` і початковий `data-theme` в `index.html`. Невідоме значення профілю нормалізується в `dark`, помилки немає.
+- **Відновлення:** коли користувач відомий або змінився (login, register, перезавантаження зі збереженою сесією, інший акаунт), застосовується `user.theme`. Нічого не пишеться, якщо тема вже збігається, тож пряма зміна `data-theme` (Storybook, e2e) не перезаписується.
+- **Вибір:** тема застосовується одразу (оптимістично), далі `PATCH /api/users/me/theme` з `{ theme }` (`updateTheme` у `profile.api.ts`). Backend перевіряє `@IsIn(['light','dark','violet'])` (інакше 400), змінює лише `theme` і повертає користувача в тій самій серіалізації, що `GET`/`PATCH /users/me`. Відповідь записується в auth query (`AUTH_QUERY_KEY`), тож наступне читання користувача вже має нову тему.
+- **Швидкі вибори:** запити йдуть строго по одному; поки йде запит, лишається лише останній вибір, який відправляється після відповіді. Проміжна (застаріла) відповідь не повертає старої теми на екран, а підсумок на екрані й на сервері — останній вибір.
+- **Помилка:** запит відхилено → повертається остання тема, збережена на сервері, а `ThemePicker` показує `role="alert"` «Could not save your theme. The previous theme was restored.» біля тригера (поки меню закрите); наступний вибір прибирає повідомлення.
+- **Захист сесії:** як у `EditProfileModal`, відповідь чи помилка запиту, розпочатого в іншій сесії (інший акаунт, logout/login), ігнорується: вона не пише в auth query й не змінює тему нового акаунта.
+- **Гості й вихід:** на login/register і після logout застосована тема не скидається, API не викликається. Після входу діє тема профілю. Поки сесія відновлюється, видно `dark` (або тему, що вже стоїть на `html`): окремого локального сховища немає.
+
+Перевірки: `src/features/theme/theme-provider.test.tsx`, `ThemePicker.test.tsx`, `tests/workspace/theme.spec.ts`, backend `profile.e2e-spec.ts` (розділ `theme`).
 
 ## Джерела
 
