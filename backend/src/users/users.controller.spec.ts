@@ -10,6 +10,7 @@ describe('UsersController', () => {
     findByIdOrFail: ReturnType<typeof vi.fn>;
     updateProfile: ReturnType<typeof vi.fn>;
     updateAvatar: ReturnType<typeof vi.fn>;
+    updateTheme: ReturnType<typeof vi.fn>;
   };
 
   const mockUser: User = {
@@ -28,6 +29,7 @@ describe('UsersController', () => {
       findByIdOrFail: vi.fn(),
       updateProfile: vi.fn(),
       updateAvatar: vi.fn(),
+      updateTheme: vi.fn(),
     };
 
     controller = new UsersController(usersService as unknown as UsersService);
@@ -67,6 +69,17 @@ describe('UsersController', () => {
 
       expect(result).toBe(mockUser);
       expect(usersService.updateProfile).toHaveBeenCalledWith('user-123', dto);
+    });
+  });
+
+  describe('updateTheme()', () => {
+    it('passes the authenticated user id and the theme to the service', async () => {
+      usersService.updateTheme.mockResolvedValue(mockUser);
+
+      const result = await controller.updateTheme('user-123', { theme: 'violet' });
+
+      expect(result).toBe(mockUser);
+      expect(usersService.updateTheme).toHaveBeenCalledExactlyOnceWith('user-123', 'violet');
     });
   });
 

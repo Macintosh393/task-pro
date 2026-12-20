@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { mockThemeApi } from './theme-api';
 
 test('home shows the current user avatar and falls back when it is unavailable', async ({
   page,
@@ -43,17 +44,15 @@ for (const width of [320, 375, 768, 1440]) {
   test(`headers support keyboard, global themes and long names at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 });
     const username = 'A very long current user name '.repeat(8);
-    await page.route('**/api/users/me', (route) =>
-      route.fulfill({
-        json: {
-          id: 'test',
-          username,
-          email: 'user@example.test',
-          avatarUrl: null,
-          theme: 'dark',
-        },
-      }),
-    );
+    const user = {
+      id: 'test',
+      username,
+      email: 'user@example.test',
+      avatarUrl: null,
+      theme: 'dark',
+    };
+    await mockThemeApi(page, user);
+    await page.route('**/api/users/me', (route) => route.fulfill({ json: user }));
     await page.goto('/home');
     const trigger = page.getByRole('button', { name: 'Theme', exact: true });
     const profile = page.getByRole('button', { name: `Edit profile: ${username}` });
@@ -113,17 +112,15 @@ for (const width of [375, 768, 1440]) {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.setViewportSize({ width, height: 812 });
-    await page.route('**/api/users/me', (route) =>
-      route.fulfill({
-        json: {
-          id: 'test',
-          username: 'Ivetta',
-          email: 'user@example.test',
-          avatarUrl: null,
-          theme: 'dark',
-        },
-      }),
-    );
+    const user = {
+      id: 'test',
+      username: 'Ivetta',
+      email: 'user@example.test',
+      avatarUrl: null,
+      theme: 'dark',
+    };
+    await mockThemeApi(page, user);
+    await page.route('**/api/users/me', (route) => route.fulfill({ json: user }));
     const board = {
       id: '0b1e7f6a-1d2c-4e5f-8a9b-0c1d2e3f4a5b',
       title: 'Selected board',

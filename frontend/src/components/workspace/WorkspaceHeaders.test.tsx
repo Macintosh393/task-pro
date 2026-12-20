@@ -2,10 +2,11 @@
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import { setupDomTest } from '../../test/setupDomTest';
+import { StaticThemeProvider } from '../../test/StaticThemeProvider';
 import { WorkspaceHeader } from './WorkspaceHeader';
 import { WorkspaceBoard } from './WorkspaceBoard';
 
-const dom = setupDomTest();
+const dom = setupDomTest({ wrapper: StaticThemeProvider });
 const user = { username: 'Current user', email: 'user@example.test', avatarUrl: 'avatar.png' };
 
 it('renders current profile, reuses navigation action and falls back from a broken avatar', () => {
