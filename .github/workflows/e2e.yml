@@ -1,6 +1,8 @@
 name: E2E
 
 on:
+  push:
+    branches: [feat/e2e-automation]
   workflow_dispatch:
     inputs:
       environment:
@@ -20,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e-${{ inputs.environment }}
+  group: e2e-${{ inputs.environment || 'dev' }}
   cancel-in-progress: false
 
 jobs:
@@ -28,11 +30,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      E2E_ENV: ${{ inputs.environment }}
-      E2E_EMAIL: ${{ inputs.environment == 'dev' && secrets.DEV_E2E_EMAIL || inputs.environment == 'stage' && secrets.STAGE_E2E_EMAIL || inputs.environment == 'prod' && secrets.PROD_E2E_EMAIL || '' }}
-      E2E_PASSWORD: ${{ inputs.environment == 'dev' && secrets.DEV_E2E_PASSWORD || inputs.environment == 'stage' && secrets.STAGE_E2E_PASSWORD || inputs.environment == 'prod' && secrets.PROD_E2E_PASSWORD || '' }}
-      E2E_OTHER_EMAIL: ${{ inputs.environment == 'dev' && secrets.DEV_E2E_OTHER_EMAIL || inputs.environment == 'stage' && secrets.STAGE_E2E_OTHER_EMAIL || inputs.environment == 'prod' && secrets.PROD_E2E_OTHER_EMAIL || '' }}
-      E2E_OTHER_PASSWORD: ${{ inputs.environment == 'dev' && secrets.DEV_E2E_OTHER_PASSWORD || inputs.environment == 'stage' && secrets.STAGE_E2E_OTHER_PASSWORD || inputs.environment == 'prod' && secrets.PROD_E2E_OTHER_PASSWORD || '' }}
+      E2E_ENV: ${{ inputs.environment || 'dev' }}
+      E2E_EMAIL: ${{ (github.event_name == 'push' || inputs.environment == 'dev') && secrets.DEV_E2E_EMAIL || inputs.environment == 'stage' && secrets.STAGE_E2E_EMAIL || inputs.environment == 'prod' && secrets.PROD_E2E_EMAIL || '' }}
+      E2E_PASSWORD: ${{ (github.event_name == 'push' || inputs.environment == 'dev') && secrets.DEV_E2E_PASSWORD || inputs.environment == 'stage' && secrets.STAGE_E2E_PASSWORD || inputs.environment == 'prod' && secrets.PROD_E2E_PASSWORD || '' }}
+      E2E_OTHER_EMAIL: ${{ (github.event_name == 'push' || inputs.environment == 'dev') && secrets.DEV_E2E_OTHER_EMAIL || inputs.environment == 'stage' && secrets.STAGE_E2E_OTHER_EMAIL || inputs.environment == 'prod' && secrets.PROD_E2E_OTHER_EMAIL || '' }}
+      E2E_OTHER_PASSWORD: ${{ (github.event_name == 'push' || inputs.environment == 'dev') && secrets.DEV_E2E_OTHER_PASSWORD || inputs.environment == 'stage' && secrets.STAGE_E2E_OTHER_PASSWORD || inputs.environment == 'prod' && secrets.PROD_E2E_OTHER_PASSWORD || '' }}
       TASKPRO_DEV_URL: ${{ vars.TASKPRO_DEV_URL }}
       TASKPRO_STAGE_URL: ${{ vars.TASKPRO_STAGE_URL }}
       TASKPRO_PROD_URL: ${{ vars.TASKPRO_PROD_URL }}
@@ -50,17 +52,17 @@ jobs:
         working-directory: frontend
         run: npx playwright install --with-deps chromium webkit
       - name: Desktop suite
-        if: inputs.browsers == 'desktop'
+        if: github.event_name == 'workflow_dispatch' && inputs.browsers == 'desktop'
         working-directory: frontend
         run: npm run test:e2e
       - name: Full browser suite
-        if: inputs.browsers == 'all'
+        if: github.event_name == 'push' || inputs.browsers == 'all'
         working-directory: frontend
         run: npm run test:e2e -- --project=desktop-chromium --project=mobile-chromium --project=mobile-webkit
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: e2e-${{ inputs.environment }}-${{ github.run_attempt }}
+          name: e2e-${{ inputs.environment || 'dev' }}-${{ github.run_attempt }}
           path: |
             frontend/allure-report/
             frontend/.e2e/run.json
