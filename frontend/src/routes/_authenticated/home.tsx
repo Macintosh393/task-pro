@@ -5,6 +5,7 @@ import { EditProfileModal } from '../../features/auth/components/EditProfileModa
 import { useAuth } from '../../features/auth';
 import { AddCardModal } from '../../features/cards/components/AddCardModal';
 import { CardFilters, type CardPriorityFilter } from '../../features/cards/components/CardFilters';
+import { EditCardModal } from '../../features/cards/components/EditCardModal';
 import { useUtcToday } from '../../features/cards/hooks/use-utc-today';
 import { cardsQueryOptions } from '../../features/cards/queries/card-queries';
 import {
@@ -42,6 +43,13 @@ export function HomePage() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [addingCard, setAddingCard] = useState<{ boardId: string; columnId: string } | null>(null);
+  // The card is looked up in its column's list on every render, so Edit card shows the card
+  // as the board knows it now and closes by itself if the card or its column disappears.
+  const [editingCard, setEditingCard] = useState<{
+    boardId: string;
+    columnId: string;
+    cardId: string;
+  } | null>(null);
   const [filterBoardId, setFilterBoardId] = useState(boardId);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [priorityFilter, setPriorityFilter] = useState<CardPriorityFilter>('all');
@@ -60,7 +68,11 @@ export function HomePage() {
   // through browser history must not reopen a modal the user never confirmed or closed.
   if (addingColumnTo !== null && addingColumnTo !== boardId) setAddingColumnTo(null);
   if (editingColumn !== null && editingColumn.boardId !== boardId) setEditingColumn(null);
-  if (addingCard !== null && addingCard.boardId !== boardId) setAddingCard(null);
+  // Card modals remember the board in the lower case the server uses (see openBoardId), so an
+  // address typed in upper case does not count as leaving the board.
+  const routeBoardId = boardId?.toLowerCase();
+  if (addingCard !== null && addingCard.boardId !== routeBoardId) setAddingCard(null);
+  if (editingCard !== null && editingCard.boardId !== routeBoardId) setEditingCard(null);
   if (filterBoardId !== boardId) {
     setFilterBoardId(boardId);
     setFiltersOpen(false);
@@ -94,6 +106,13 @@ export function HomePage() {
   const columnDeletion = useColumnDeletion(userId, validBoardId ? boardId : '');
 
   const editingBoard = boardsQuery.data?.find((board) => board.id === editingBoardId) ?? null;
+  // Unfiltered: a card hidden by the priority filter after saving still belongs to the form.
+  const editedCard =
+    (editingCard &&
+      cardQueries[
+        boardColumns.findIndex((column) => column.id === editingCard.columnId)
+      ]?.data?.find((card) => card.id === editingCard.cardId)) ??
+    null;
 
   // Deleting needs no confirmation; the board stays until the server confirms the delete.
   // If it is the open board, the one that takes its place in the list opens instead.
@@ -208,6 +227,11 @@ export function HomePage() {
         onAddCard={(column) => {
           if (validBoardId) setAddingCard({ boardId: openBoardId, columnId: column.id });
         }}
+        onEditCard={(column, card) => {
+          if (validBoardId) {
+            setEditingCard({ boardId: openBoardId, columnId: column.id, cardId: card.id });
+          }
+        }}
         onOpenFilters={() => setFiltersOpen(true)}
         onLogout={handleLogout}
         logoutPending={loggingOut}
@@ -256,6 +280,15 @@ export function HomePage() {
           scope={{ userId, ...addingCard }}
           today={today}
           onClose={() => setAddingCard((current) => (current === addingCard ? null : current))}
+        />
+      )}
+      {editingCard && editedCard && editingCard.boardId === openBoardId && (
+        <EditCardModal
+          key={editedCard.id}
+          card={editedCard}
+          scope={{ userId, boardId: editingCard.boardId, columnId: editingCard.columnId }}
+          today={today}
+          onClose={() => setEditingCard((current) => (current === editingCard ? null : current))}
         />
       )}
       {filtersOpen && (

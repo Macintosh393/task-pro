@@ -30,6 +30,7 @@ export function WorkspaceView({
   onEditColumn,
   onDeleteColumn,
   onAddCard,
+  onEditCard,
   onEditProfile,
   onOpenFilters,
 }: WorkspaceViewProps) {
@@ -76,6 +77,7 @@ export function WorkspaceView({
         onEditColumn={onEditColumn}
         onDeleteColumn={onDeleteColumn}
         onAddCard={onAddCard}
+        onEditCard={onEditCard}
         onOpenFilters={onOpenFilters}
       />
     </AppShell>

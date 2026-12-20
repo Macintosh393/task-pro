@@ -14,7 +14,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'Controlled native dialog. Open via a trigger, then test Tab/Shift+Tab, Escape, close and focus return. Defaults focus to its heading; optional initialFocusRef. Backdrop does not dismiss. Parent owns open; avoid method=dialog forms and close via onClose/state.',
+          'Controlled native dialog. Open via a trigger, then test Tab/Shift+Tab, Escape, close and focus return. Defaults focus to its heading; optional initialFocusRef. A press that starts and ends on the backdrop dismisses (closeOnBackdropClick, on by default; closeDisabled blocks it). Parent owns open; avoid method=dialog forms and close via onClose/state.',
       },
     },
   },

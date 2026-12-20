@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Heading } from '../Heading';
 import { IconButton } from '../IconButton';
 import { cn } from '../cn';
@@ -13,6 +13,8 @@ export type ModalProps = {
   size?: 'default' | 'compact';
   variant?: 'default' | 'compact';
   closeDisabled?: boolean;
+  /** A press that starts and ends on the backdrop closes the dialog. On by default. */
+  closeOnBackdropClick?: boolean;
 };
 const sizeStyles = {
   default: 'w-[min(480px,calc(100vw-32px))]',
@@ -29,8 +31,12 @@ export function Modal({
   size = 'default',
   variant = 'default',
   closeDisabled = false,
+  closeOnBackdropClick = true,
 }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // The backdrop is the dialog element itself outside its border box. Only a press that also
+  // started there counts, so selecting text in a field and releasing outside keeps the dialog.
+  const pressedBackdrop = useRef(false);
   const id = useId();
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -56,6 +62,15 @@ export function Modal({
       )}
       aria-labelledby={`${id}-title`}
       aria-describedby={description ? `${id}-description` : undefined}
+      onPointerDown={(event) => {
+        // A popover inside (e.g. DatePicker) cancels the press that only dismissed it.
+        pressedBackdrop.current = !event.defaultPrevented && isBackdrop(event);
+      }}
+      onClick={(event) => {
+        const pressed = pressedBackdrop.current;
+        pressedBackdrop.current = false;
+        if (pressed && isBackdrop(event) && closeOnBackdropClick && !closeDisabled) onClose();
+      }}
       onCancel={(event) => {
         event.preventDefault();
         if (!closeDisabled) onClose();
@@ -93,12 +108,9 @@ export function Modal({
         }
       }}
     >
-      <div
-        className={cn(
-          'mb-4 flex items-start justify-between gap-4',
-          variant === 'compact' && 'mb-6',
-        )}
-      >
+      {/* The close glyph sits 14px from the top and right edges (source modal frames); its
+          24px target overlaps the padding, so the title only keeps clear of the glyph. */}
+      <div className="mb-6 pe-5">
         <Heading
           id={`${id}-title`}
           tabIndex={-1}
@@ -107,20 +119,16 @@ export function Modal({
         >
           {title}
         </Heading>
-        <IconButton
-          icon="close"
-          iconSize={18}
-          variant="ghost"
-          aria-label={closeLabel}
-          onClick={onClose}
-          disabled={closeDisabled}
-          className={
-            variant === 'compact'
-              ? 'absolute top-0 right-0 size-11 min-h-11 border-0 text-primary'
-              : undefined
-          }
-        />
       </div>
+      <IconButton
+        icon="close"
+        iconSize={18}
+        variant="ghost"
+        aria-label={closeLabel}
+        onClick={onClose}
+        disabled={closeDisabled}
+        className="absolute top-2.5 right-2.5 size-6 min-h-6 rounded-md border-0 text-primary disabled:bg-transparent"
+      />
       {description && (
         <p
           id={`${id}-description`}
@@ -131,5 +139,16 @@ export function Modal({
       )}
       {children}
     </dialog>
+  );
+}
+
+function isBackdrop(event: MouseEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget) return false;
+  const box = event.currentTarget.getBoundingClientRect();
+  return (
+    event.clientX < box.left ||
+    event.clientX > box.right ||
+    event.clientY < box.top ||
+    event.clientY > box.bottom
   );
 }

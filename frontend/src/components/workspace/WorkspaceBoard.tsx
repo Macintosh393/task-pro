@@ -38,6 +38,7 @@ export function WorkspaceBoard({
   onEditColumn = noop,
   onDeleteColumn = noop,
   onAddCard = noop,
+  onEditCard = noop,
   onOpenFilters,
 }: WorkspaceBoardProps) {
   const idle = activeBoard.status === 'idle';
@@ -124,6 +125,7 @@ export function WorkspaceBoard({
             onEditColumn={onEditColumn}
             onDeleteColumn={onDeleteColumn}
             onAddCard={onAddCard}
+            onEditCard={onEditCard}
           />
         )}
         {activeBoard.status === 'not-found' && (
