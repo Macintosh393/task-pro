@@ -1,0 +1,9 @@
+{
+  "name": "TaskPro E2E",
+  "output": "./allure-report",
+  "plugins": {
+    "awesome": {
+      "options": { "singleFile": true }
+    }
+  }
+}
