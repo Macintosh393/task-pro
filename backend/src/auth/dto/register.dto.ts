@@ -3,8 +3,7 @@ import { IsEmail, IsNotEmpty, IsString, Matches, MinLength } from 'class-validat
 import { SkipNormalization } from '../../common/decorators/skip-normalization.decorator.js';
 import { MaxBytes } from '../../common/validators/max-bytes.decorator.js';
 import { MaxCodePoints } from '../../common/validators/max-code-points.decorator.js';
-
-export const BCRYPT_MAX_PASSWORD_BYTES = 72;
+import { BCRYPT_MAX_PASSWORD_BYTES } from '../../common/security/hash-password.js';
 
 export class RegisterDto {
   @IsString()

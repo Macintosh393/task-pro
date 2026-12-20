@@ -1,10 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsNotEmpty, IsString } from 'class-validator';
 
-import { BCRYPT_MAX_PASSWORD_BYTES } from './register.dto.js';
 import { SkipNormalization } from '../../common/decorators/skip-normalization.decorator.js';
 import { MaxBytes } from '../../common/validators/max-bytes.decorator.js';
 import { MaxCodePoints } from '../../common/validators/max-code-points.decorator.js';
+import { BCRYPT_MAX_PASSWORD_BYTES } from '../../common/security/hash-password.js';
 
 export class LoginDto {
   @ApiProperty({ example: 'user@example.com' })

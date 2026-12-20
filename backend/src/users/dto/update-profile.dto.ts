@@ -2,9 +2,9 @@ import { Transform } from 'class-transformer';
 import { IsEmail, IsNotEmpty, IsString, MaxLength, MinLength, ValidateBy, ValidateIf } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
-import { BCRYPT_MAX_PASSWORD_BYTES } from '../../auth/dto/register.dto.js';
 import { SkipNormalization } from '../../common/decorators/skip-normalization.decorator.js';
 import { MaxBytes } from '../../common/validators/max-bytes.decorator.js';
+import { BCRYPT_MAX_PASSWORD_BYTES } from '../../common/security/hash-password.js';
 
 export class UpdateProfileDto {
   @ApiProperty({ example: 'Ivetta', maxLength: 32 })
