@@ -34,7 +34,15 @@ npm run test:e2e -- --project=mobile-webkit
 
 ## GitHub Actions
 
-Workflow `E2E` запускається вручну через `workflow_dispatch`. У GitHub відкрийте Actions → E2E → Run workflow, виберіть `environment` та `browsers`. `desktop` запускає Chromium, `all` додає обидва mobile projects. Кнопка доступна після інтеграції workflow у default branch. Наявності файла тільки у feature branch недостатньо. До інтеграції можна запускати локально.
+Workflow `E2E` запускається вручну через `workflow_dispatch`. У GitHub відкрийте Actions → E2E → Run workflow, виберіть `environment` та `browsers`. `desktop` запускає Chromium, `all` додає обидва mobile projects. Для звичайного запуску з UI документація GitHub вимагає workflow у default branch. Наявність кнопки для поточної feature-гілки не перевірялася.
+
+Після першої реєстрації workflow перевірений API dispatch працює і для `feat/e2e-automation` до merge. З авторизованого GitHub CLI можна запустити:
+
+```sh
+gh-axi workflow run 461190899 --ref feat/e2e-automation --field environment=dev --field browsers=desktop
+```
+
+ID належить workflow E2E у цьому репозиторії. Команду виконуйте з його checkout. Для іншої гілки явно змініть `--ref`; цільова гілка повинна містити workflow та тести. Це API-шлях, окремий від кнопки Run workflow.
 
 У Settings → Secrets and variables → Actions налаштуйте repository secrets:
 
