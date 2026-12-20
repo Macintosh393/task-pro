@@ -9,6 +9,7 @@ import { LoginDto } from './dto/login.dto.js';
 import { RefreshTokensService } from './refresh-tokens.service.js';
 import { TokenPair } from './token-pair.interface.js';
 import { LoginResult } from './login-result.interface.js';
+import { hashPassword } from '../common/security/hash-password.js';
 
 @Injectable()
 export class AuthService {
@@ -22,7 +23,7 @@ export class AuthService {
     const user = await this.usersService.create({
       username: dto.name.trim(),
       email: dto.email.trim().toLowerCase(),
-      passwordHash: await bcrypt.hash(dto.password, 12),
+      passwordHash: await hashPassword(dto.password),
     });
 
     return this.createSession(user);

@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { InjectRepository } from '@nestjs/typeorm';
 import { User } from './entities/user.entity.js';
 import { QueryFailedError, Repository } from 'typeorm';
+import { hashPassword } from '../common/security/hash-password.js';
 
 @Injectable()
 export class UsersService {
@@ -29,15 +30,25 @@ export class UsersService {
     return this.usersRepository.findOne({ where: { username } });
   }
 
-  async updateProfile(id: string, data: Pick<User, 'username' | 'email'>): Promise<User> {
+  /**
+   * Updates name and email and, when `password` is given, replaces the password hash.
+   * Existing sessions are left unchanged: what to do with the user's other sessions after a password
+   * change is a team decision that issue #33 does not make, so no session policy is invented here.
+   */
+  async updateProfile(id: string, data: Pick<User, 'username' | 'email'> & { password?: string }): Promise<User> {
     const user = await this.findByIdOrFail(id);
     const email = data.email.trim().toLowerCase();
     const existing = await this.findByEmail(email);
     if (existing && existing.id !== id) {
       throw new ConflictException('Email is already registered');
     }
+    const passwordHash = data.password === undefined ? undefined : await hashPassword(data.password);
     try {
-      await this.usersRepository.update(id, { username: data.username.trim(), email });
+      await this.usersRepository.update(id, {
+        username: data.username.trim(),
+        email,
+        ...(passwordHash === undefined ? {} : { passwordHash }),
+      });
     } catch (error) {
       if (error instanceof QueryFailedError && (error.driverError as { code?: string }).code === '23505') {
         throw new ConflictException('Email is already registered');

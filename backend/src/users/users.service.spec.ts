@@ -1,11 +1,12 @@
-import { NotFoundException } from '@nestjs/common';
-import { Repository } from 'typeorm';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { compare } from 'bcryptjs';
+import { QueryFailedError, Repository } from 'typeorm';
 import { UsersService } from './users.service.js';
 import { User } from './entities/user.entity.js';
 
 describe('UsersService', () => {
   let service: UsersService;
-  let usersRepository: { findOne: ReturnType<typeof vi.fn> };
+  let usersRepository: { findOne: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
 
   const mockUser: User = {
     id: 'user-id-123',
@@ -21,6 +22,7 @@ describe('UsersService', () => {
   beforeEach(() => {
     usersRepository = {
       findOne: vi.fn(),
+      update: vi.fn(),
     };
 
     service = new UsersService(usersRepository as unknown as Repository<User>);
@@ -106,6 +108,51 @@ describe('UsersService', () => {
       expect(usersRepository.findOne).toHaveBeenCalledWith({
         where: { id: 'user-id-123' },
       });
+    });
+  });
+
+  describe('updateProfile()', () => {
+    const profile = { username: ' New name ', email: ' New@Example.com ' };
+
+    beforeEach(() => {
+      usersRepository.findOne.mockImplementation(async ({ where }: { where: Partial<User> }) =>
+        where.id === mockUser.id ? mockUser : null,
+      );
+      usersRepository.update.mockResolvedValue({ affected: 1 });
+    });
+
+    it('updates only the normalized name and email when no password is given', async () => {
+      await service.updateProfile(mockUser.id, profile);
+
+      expect(usersRepository.update).toHaveBeenCalledWith(mockUser.id, {
+        username: 'New name',
+        email: 'new@example.com',
+      });
+    });
+
+    it('stores a bcrypt hash of the new password instead of the password itself', async () => {
+      await service.updateProfile(mockUser.id, { ...profile, password: 'NewPassword123!' });
+
+      const [, changes] = usersRepository.update.mock.calls[0] as [string, Partial<User>];
+      expect(changes.passwordHash).not.toBe('NewPassword123!');
+      expect(await compare('NewPassword123!', changes.passwordHash!)).toBe(true);
+    });
+
+    it('rejects an email that belongs to another user without writing', async () => {
+      usersRepository.findOne.mockResolvedValue({ ...mockUser, id: 'someone-else' });
+
+      await expect(service.updateProfile(mockUser.id, { ...profile, password: 'NewPassword123!' })).rejects.toThrow(
+        ConflictException,
+      );
+      expect(usersRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('maps a concurrent duplicate email to a conflict', async () => {
+      usersRepository.update.mockRejectedValue(
+        new QueryFailedError('UPDATE users', [], Object.assign(new Error('duplicate'), { code: '23505' })),
+      );
+
+      await expect(service.updateProfile(mockUser.id, profile)).rejects.toThrow(ConflictException);
     });
   });
 });

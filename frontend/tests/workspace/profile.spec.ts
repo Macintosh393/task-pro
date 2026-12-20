@@ -20,6 +20,7 @@ for (const width of [375, 768, 1440]) {
         if (route.request().method() === 'PATCH') {
           saves++;
           const data = route.request().postDataJSON();
+          expect(data).not.toHaveProperty('password');
           await saving;
           user = { ...user, ...data };
         }
@@ -48,7 +49,7 @@ for (const width of [375, 768, 1440]) {
       const dialogBounds = await dialog.boundingBox();
       expect(Math.round(fieldBounds!.y - dialogBounds!.y)).toBe(168);
       await expect(dialog).toHaveCSS('border-radius', '8px');
-      await expect(dialog).toHaveCSS('height', '377px');
+      await expect(dialog).toHaveCSS('height', '440px');
       await expect(dialog).toHaveCSS(
         'background-color',
         theme === 'dark' ? 'rgb(21, 21, 21)' : 'rgb(252, 252, 252)',
@@ -68,6 +69,13 @@ for (const width of [375, 768, 1440]) {
       );
       const emailBounds = await dialog.getByLabel('Email', { exact: true }).boundingBox();
       expect(Math.round(emailBounds!.y - dialogBounds!.y)).toBe(231);
+      const password = dialog.getByLabel('New password', { exact: true });
+      await expect(password).toHaveAttribute('type', 'password');
+      await expect(password).toHaveCSS('height', '49px');
+      const passwordBounds = await password.boundingBox();
+      expect(Math.round(passwordBounds!.y - dialogBounds!.y)).toBe(294);
+      const reveal = dialog.getByRole('button', { name: 'Show password' });
+      await expect(reveal).toHaveAttribute('aria-pressed', 'false');
       const send = dialog.getByRole('button', { name: 'Send', exact: true });
       await expect(send).toHaveCSS('height', '49px');
       await expect(send).toHaveCSS('font-size', '14px');
@@ -77,7 +85,7 @@ for (const width of [375, 768, 1440]) {
         theme === 'violet' ? 'rgb(82, 85, 188)' : 'rgb(190, 219, 176)',
       );
       const sendBounds = await send.boundingBox();
-      expect(Math.round(sendBounds!.y - dialogBounds!.y)).toBe(304);
+      expect(Math.round(sendBounds!.y - dialogBounds!.y)).toBe(367);
       const closeBounds = await dialog
         .getByRole('button', { name: 'Close dialog' })
         .locator('svg')

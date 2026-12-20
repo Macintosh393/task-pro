@@ -21,7 +21,7 @@ export class UsersController {
 
   @Patch('me')
   @ApiOkResponse({ type: User })
-  @ApiBadRequestResponse({ description: 'Invalid username or email' })
+  @ApiBadRequestResponse({ description: 'Invalid username, email or password' })
   @ApiConflictResponse({ description: 'Email is already registered' })
   @ApiUnauthorizedResponse({ description: 'Authentication is required' })
   async updateProfile(@CurrentUser('sub') userId: string, @Body() dto: UpdateProfileDto): Promise<User> {

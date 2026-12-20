@@ -1,6 +1,10 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsNotEmpty, IsString, MaxLength, ValidateBy } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsEmail, IsNotEmpty, IsString, MaxLength, MinLength, ValidateBy, ValidateIf } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+import { SkipNormalization } from '../../common/decorators/skip-normalization.decorator.js';
+import { MaxBytes } from '../../common/validators/max-bytes.decorator.js';
+import { BCRYPT_MAX_PASSWORD_BYTES } from '../../common/security/hash-password.js';
 
 export class UpdateProfileDto {
   @ApiProperty({ example: 'Ivetta', maxLength: 32 })
@@ -22,4 +26,17 @@ export class UpdateProfileDto {
   @IsEmail()
   @MaxLength(255)
   email: string;
+
+  @ApiPropertyOptional({
+    example: 'NewPassword123!',
+    minLength: 8,
+    description: `Omit to keep the current password. Same rules as registration: at least 8 characters, at most ${BCRYPT_MAX_PASSWORD_BYTES} bytes in UTF-8.`,
+  })
+  // Absent means "keep the current password"; an explicit null or empty string is invalid, not a way to skip validation.
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @SkipNormalization()
+  @IsString()
+  @MinLength(8)
+  @MaxBytes(BCRYPT_MAX_PASSWORD_BYTES)
+  password?: string;
 }
