@@ -5,11 +5,14 @@ export type AvatarUploadProps = AvatarProps & {
   onFileSelect: (file: File) => void;
   disabled?: boolean;
   uploadLabel?: string;
+  /** Passed to the file input; the consumer still validates the selected file. */
+  accept?: string;
 };
 export function AvatarUpload({
   onFileSelect,
   disabled = false,
   uploadLabel = 'Upload avatar',
+  accept = 'image/*',
   ...props
 }: AvatarUploadProps) {
   return (
@@ -19,7 +22,7 @@ export function AvatarUpload({
         <input
           type="file"
           className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-          accept="image/*"
+          accept={accept}
           aria-label={uploadLabel}
           disabled={disabled}
           onChange={(event) => {

@@ -6,12 +6,16 @@ import { AuthService } from './auth.service.js';
 import { RefreshTokensService } from './refresh-tokens.service.js';
 import { UsersService } from '../users/users.service.js';
 import { User } from '../users/entities/user.entity.js';
+import type { AvatarStorageService } from '../users/avatar-storage.service.js';
 
 describe('registration', () => {
   const repository = { findOne: vi.fn(), create: vi.fn(), save: vi.fn() };
   const jwtService = { signAsync: vi.fn() };
   const refreshTokens = { issue: vi.fn() };
-  const usersService = new UsersService(repository as unknown as Repository<User>);
+  const usersService = new UsersService(
+    repository as unknown as Repository<User>,
+    {} as unknown as AvatarStorageService,
+  );
   const service = new AuthService(
     usersService,
     jwtService as unknown as JwtService,

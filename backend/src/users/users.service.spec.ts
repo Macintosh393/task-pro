@@ -1,12 +1,21 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { compare } from 'bcryptjs';
 import { QueryFailedError, Repository } from 'typeorm';
 import { UsersService } from './users.service.js';
 import { User } from './entities/user.entity.js';
+import type { AvatarStorageService } from './avatar-storage.service.js';
 
 describe('UsersService', () => {
   let service: UsersService;
   let usersRepository: { findOne: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+
+  let avatarStorage: { assertConfigured: ReturnType<typeof vi.fn>; upload: ReturnType<typeof vi.fn> };
 
   const mockUser: User = {
     id: 'user-id-123',
@@ -25,7 +34,12 @@ describe('UsersService', () => {
       update: vi.fn(),
     };
 
-    service = new UsersService(usersRepository as unknown as Repository<User>);
+    avatarStorage = { assertConfigured: vi.fn(), upload: vi.fn() };
+
+    service = new UsersService(
+      usersRepository as unknown as Repository<User>,
+      avatarStorage as unknown as AvatarStorageService,
+    );
   });
 
   describe('findByUsername()', () => {
@@ -153,6 +167,78 @@ describe('UsersService', () => {
       );
 
       await expect(service.updateProfile(mockUser.id, profile)).rejects.toThrow(ConflictException);
+    });
+  });
+  describe('updateAvatar()', () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 ')]);
+    const url = 'https://res.cloudinary.com/demo/image/upload/v1/taskpro/avatars/user-id-123.png';
+
+    beforeEach(() => {
+      usersRepository.findOne.mockResolvedValue(mockUser);
+      avatarStorage.upload.mockResolvedValue(url);
+    });
+
+    it.each([
+      ['PNG', png],
+      ['JPEG', jpeg],
+      ['WebP', webp],
+    ])('uploads a %s image, saves the returned URL and returns the user', async (_name, image) => {
+      usersRepository.findOne.mockResolvedValueOnce(mockUser).mockResolvedValueOnce({ ...mockUser, avatarUrl: url });
+
+      const result = await service.updateAvatar(mockUser.id, image);
+
+      expect(avatarStorage.upload).toHaveBeenCalledExactlyOnceWith(mockUser.id, image);
+      expect(usersRepository.update).toHaveBeenCalledExactlyOnceWith(mockUser.id, { avatarUrl: url });
+      expect(result.avatarUrl).toBe(url);
+    });
+
+    it('rejects a missing or empty file without touching the storage', async () => {
+      await expect(service.updateAvatar(mockUser.id, undefined)).rejects.toThrow(BadRequestException);
+      await expect(service.updateAvatar(mockUser.id, Buffer.alloc(0))).rejects.toThrow(BadRequestException);
+
+      expect(avatarStorage.upload).not.toHaveBeenCalled();
+      expect(usersRepository.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a GIF', Buffer.from('GIF89a......')],
+      ['an HTML file', Buffer.from('<html><script>alert(1)</script></html>')],
+      ['a RIFF file that is not WebP', Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVEfmt ')])],
+      ['a truncated PNG signature', Buffer.from([0x89, 0x50, 0x4e, 0x47])],
+    ])('rejects %s by its content', async (_name, image) => {
+      await expect(service.updateAvatar(mockUser.id, image)).rejects.toThrow(BadRequestException);
+
+      expect(avatarStorage.upload).not.toHaveBeenCalled();
+      expect(usersRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('answers 503 when the storage is not configured, before anything else', async () => {
+      avatarStorage.assertConfigured.mockImplementation(() => {
+        throw new ServiceUnavailableException();
+      });
+
+      await expect(service.updateAvatar(mockUser.id, png)).rejects.toThrow(ServiceUnavailableException);
+
+      expect(avatarStorage.upload).not.toHaveBeenCalled();
+      expect(usersRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('does not write to the database when the storage fails', async () => {
+      avatarStorage.upload.mockRejectedValue(new BadGatewayException());
+
+      await expect(service.updateAvatar(mockUser.id, png)).rejects.toThrow(BadGatewayException);
+
+      expect(usersRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('does not upload for a user that no longer exists', async () => {
+      usersRepository.findOne.mockResolvedValue(null);
+
+      await expect(service.updateAvatar(mockUser.id, png)).rejects.toThrow(NotFoundException);
+
+      expect(avatarStorage.upload).not.toHaveBeenCalled();
     });
   });
 });
