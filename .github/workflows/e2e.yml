@@ -27,6 +27,8 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      report_ready: ${{ steps.report.outputs.ready == 'true' && steps.pages_artifact.outcome == 'success' }}
     env:
       E2E_ENV: ${{ inputs.environment }}
       E2E_EMAIL: ${{ inputs.environment == 'dev' && secrets.DEV_E2E_EMAIL || inputs.environment == 'stage' && secrets.STAGE_E2E_EMAIL || inputs.environment == 'prod' && secrets.PROD_E2E_EMAIL || '' }}
@@ -67,3 +69,46 @@ jobs:
           include-hidden-files: true
           retention-days: 7
           if-no-files-found: warn
+      - name: Check publishable report
+        id: report
+        if: ${{ !cancelled() }}
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFile, readFile, stat } from 'node:fs/promises';
+          try {
+            const run = JSON.parse(await readFile('frontend/.e2e/run.json', 'utf8'));
+            const summary = JSON.parse(await readFile('frontend/allure-report/summary.json', 'utf8'));
+            const html = await stat('frontend/allure-report/index.html');
+            if (run.reportCode === 0 && summary.meta?.singleFile === true && html.size > 0) {
+              await appendFile(process.env.GITHUB_OUTPUT, 'ready=true\n');
+            }
+          } catch {
+            console.log('No generated report to publish; existing site remains unchanged.');
+          }
+          JS
+      - name: Upload Pages report
+        id: pages_artifact
+        if: ${{ !cancelled() && steps.report.outputs.ready == 'true' }}
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: frontend/allure-report
+
+  publish_report:
+    needs: test
+    if: ${{ always() && !cancelled() && needs.test.outputs.report_ready == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: taskpro-e2e-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - name: Publish Allure report
+        id: deployment
+        uses: actions/deploy-pages@v4
