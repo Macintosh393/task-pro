@@ -27,3 +27,8 @@ storybook-static/
 
 playwright-report/
 test-results/
+
+.e2e/
+.e2e-lock/
+allure-results/
+allure-report/
