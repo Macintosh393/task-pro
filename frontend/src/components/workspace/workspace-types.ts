@@ -27,6 +27,7 @@ type WorkspaceCardsState =
       cards: readonly Card[];
       today: string;
       scope: CardColumnScope;
+      destinations?: readonly Pick<WorkspaceColumn, 'id' | 'title'>[];
       filtered: boolean;
     };
 

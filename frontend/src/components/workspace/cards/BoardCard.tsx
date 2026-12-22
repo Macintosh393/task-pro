@@ -14,6 +14,7 @@ type BoardCardProps = {
   priority: Priority;
   deadline: string;
   today: string;
+  moveAction?: ReactNode;
   deleteAction?: ReactNode;
 };
 
@@ -23,6 +24,7 @@ export function BoardCard({
   priority,
   deadline,
   today,
+  moveAction,
   deleteAction,
 }: BoardCardProps) {
   const { label, color } = priorityStyles[priority];
@@ -73,7 +75,7 @@ export function BoardCard({
               className="text-icon-action-active [html[data-theme=light]_&]:text-icon-action"
             />
           )}
-          <Icon name="move" size={16} />
+          {moveAction ?? <Icon name="move" size={16} />}
           <Icon name="edit" size={16} />
           {deleteAction ?? <Icon name="trash" size={16} />}
         </div>

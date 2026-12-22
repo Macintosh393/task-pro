@@ -37,6 +37,16 @@ export async function deleteCard({ boardId, columnId }: CardColumnScope, cardId:
   await apiClient.delete(`${cardsPath(boardId, columnId)}/${encodeURIComponent(cardId)}`);
 }
 
+export async function moveCard(
+  { boardId, columnId }: CardColumnScope,
+  cardId: string,
+  targetColumnId: string,
+) {
+  await apiClient.patch(`${cardsPath(boardId, columnId)}/${encodeURIComponent(cardId)}/move`, {
+    targetColumnId,
+  });
+}
+
 export function cardsQueryOptions(userId: string, boardId: string, columnId: string) {
   return queryOptions({
     queryKey: cardsKey({ userId, boardId, columnId }),

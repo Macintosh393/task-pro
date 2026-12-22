@@ -55,6 +55,27 @@ export class CardsService {
     });
   }
 
+  async move(userId: string, boardId: string, columnId: string, cardId: string, targetColumnId: string): Promise<void> {
+    const sourceId = columnId.toLowerCase();
+    const destinationId = targetColumnId.toLowerCase();
+    if (sourceId === destinationId) {
+      throw new BadRequestException('Choose a different column');
+    }
+
+    await this.dataSource.transaction('READ COMMITTED', async (manager) => {
+      for (const id of [sourceId, destinationId].sort()) {
+        await this.findOwnedColumn(manager, userId, boardId, id, true);
+      }
+      const lastPosition = await manager.maximum(Card, 'position', { columnId: destinationId });
+      const result = await manager.update(
+        Card,
+        { id: cardId, columnId: sourceId },
+        { columnId: destinationId, position: (lastPosition ?? -1) + 1 },
+      );
+      if (!result.affected) throw new NotFoundException('Card not found');
+    });
+  }
+
   private async findOwnedColumn(
     manager: EntityManager,
     userId: string,

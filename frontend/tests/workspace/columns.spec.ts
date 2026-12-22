@@ -488,6 +488,53 @@ test('preserves an Add card draft on validation and API failures and blocks repe
   expect(state.creates).toBe(2);
 });
 
+test('moves a card to the end of another column and keeps the move after reload', async ({
+  page,
+}) => {
+  await mockColumnsApi(page, ['Work', 'Done']);
+  const [first, second] = actionCards;
+  const source = [first];
+  const target = [second];
+  const path = `**/api/boards/${boardId}/columns`;
+  await page.route(`${path}/${columnId(1)}/cards`, (route) => route.fulfill({ json: source }));
+  await page.route(`${path}/${columnId(2)}/cards`, (route) => route.fulfill({ json: target }));
+  let fail = true;
+  await page.route(`${path}/${columnId(1)}/cards/${first.id}/move`, async (route) => {
+    expect(route.request().method()).toBe('PATCH');
+    expect(route.request().postDataJSON()).toEqual({ targetColumnId: columnId(2) });
+    if (fail) return route.fulfill({ status: 500, json: {} });
+    target.push(...source.splice(0));
+    return route.fulfill({ status: 204 });
+  });
+
+  await openBoard(page);
+  const work = page
+    .locator('.workspace-column')
+    .filter({ has: page.getByRole('heading', { name: 'Work' }) });
+  const done = page
+    .locator('.workspace-column')
+    .filter({ has: page.getByRole('heading', { name: 'Done' }) });
+  const trigger = work.getByRole('button', { name: 'Move card First card' });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Move card' });
+  await expect(dialog.getByRole('button', { name: 'Work', exact: true })).toHaveCount(0);
+  const destination = dialog.getByRole('button', { name: 'Done', exact: true });
+  await destination.click();
+  await expect(dialog.getByRole('alert')).toHaveText('Could not move this card. Try again.');
+  await expect(work.locator('article h3')).toHaveText('First card');
+
+  fail = false;
+  await destination.click();
+  await expect(dialog).toBeHidden();
+  await expect(work.getByRole('article')).toHaveCount(0);
+  const destinationTitles = done.getByRole('article').getByRole('heading');
+  await expect(destinationTitles).toHaveText(['Second card', 'First card']);
+  await page.reload();
+  await expect(destinationTitles).toHaveText(['Second card', 'First card']);
+  await expect(work.getByRole('article')).toHaveCount(0);
+});
+
 test('column API errors keep the form and its value', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await mockColumnsApi(page, ['To Do']);
