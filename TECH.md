@@ -51,6 +51,8 @@
 
 Реалізовану Dev архітектуру, deployment через GitHub Actions і SSM, доступи та обмеження описано в [ADR-003](frontend/docs/adr/003-aws-dev-single-ec2.md). Документ має статус `proposed` до командного review. [Операційні кроки Dev](deploy/dev/README.md).
 
+Конфігурацію Stage та ручний deploy вибраного commit підготовлено, але ще не розгорнуто: [ADR-004](frontend/docs/adr/004-aws-stage-and-promotion.md), [операційні кроки Stage](deploy/stage/README.md).
+
 ## Знання команди
 
 Що знаємо добре:
