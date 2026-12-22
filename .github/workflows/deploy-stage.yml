@@ -1,0 +1,190 @@
+name: Deploy stage
+run-name: Deploy stage ${{ inputs.commit_sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Full 40-character commit SHA from development
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-stage
+  cancel-in-progress: false
+
+env:
+  COMMIT_SHA: ${{ inputs.commit_sha }}
+
+jobs:
+  # Runs code of the selected commit, so this job gets no AWS access.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      release_checksum: ${{ steps.release.outputs.release_checksum }}
+      image_checksum: ${{ steps.release.outputs.image_checksum }}
+      image_digest: ${{ steps.release.outputs.image_digest }}
+    steps:
+      - name: Validate input
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Run this workflow from main, not from $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if [[ ! "$COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::commit_sha must be a full 40-character lowercase commit SHA'
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: development
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the release commit
+        run: |
+          if ! git merge-base --is-ancestor "$COMMIT_SHA" HEAD; then
+            echo "::error::$COMMIT_SHA does not belong to development"
+            exit 1
+          fi
+          git checkout --detach "$COMMIT_SHA"
+          if [[ ! -f deploy/stage/Caddyfile ]]; then
+            echo "::error::$COMMIT_SHA has no Stage configuration, choose a newer commit"
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Test backend
+        working-directory: backend
+        run: |
+          npm ci
+          npm run lint
+          npm test -- --run
+      - name: Build release
+        id: release
+        run: |
+          docker build --tag "taskpro:$COMMIT_SHA" .
+          mkdir release
+          docker save --output image.tar "taskpro:$COMMIT_SHA"
+          image_digest=$(tar -xOf image.tar manifest.json | jq -r '.[0].Config' | grep -oE '[0-9a-f]{64}')
+          gzip -c image.tar > release/image.tar.gz
+          cp deploy/dev/{init-db.sh,compose.yml,deploy.sh,watchdog.sh,taskpro-watchdog.service,taskpro-watchdog.timer} release/
+          cp deploy/stage/Caddyfile release/
+          (cd release && tar -czf ../release.tar.gz -- *)
+          {
+            echo "release_checksum=$(sha256sum release.tar.gz | cut -d ' ' -f 1)"
+            echo "image_checksum=$(sha256sum release/image.tar.gz | cut -d ' ' -f 1)"
+            echo "image_digest=sha256:$image_digest"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage-build
+          path: release.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      id-token: write
+    environment:
+      name: stage
+      url: https://stage.task-pro.click
+    env:
+      AWS_REGION: eu-north-1
+      AWS_ACCOUNT_ID: '571485067159'
+      AWS_INSTANCE_NAME: taskpro-stage
+      AWS_DEPLOY_BUCKET: taskpro-stage-deploy-571485067159-eu-north-1
+      AWS_DEPLOY_DOCUMENT: TaskProStageDeploy
+      STAGE_HOST: stage.task-pro.click
+      RELEASE_CHECKSUM: ${{ needs.build.outputs.release_checksum }}
+      IMAGE_CHECKSUM: ${{ needs.build.outputs.image_checksum }}
+      IMAGE_DIGEST: ${{ needs.build.outputs.image_digest }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: stage-build
+      - name: Verify release checksum
+        run: echo "$RELEASE_CHECKSUM  release.tar.gz" | sha256sum --check
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::571485067159:role/TaskProStageGitHubDeploy
+          aws-region: eu-north-1
+          role-session-name: taskpro-stage-${{ github.run_id }}
+      - name: Validate target
+        run: |
+          test "$(aws sts get-caller-identity --query Account --output text)" = "$AWS_ACCOUNT_ID"
+          instance_id=$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=$AWS_INSTANCE_NAME" Name=instance-state-name,Values=running \
+            --query 'Reservations[].Instances[].InstanceId' --output text)
+          if [[ ! "$instance_id" =~ ^i-[0-9a-f]+$ ]]; then
+            echo "::error::Expected exactly one running $AWS_INSTANCE_NAME instance, found: ${instance_id:-none}"
+            exit 1
+          fi
+          echo "AWS_INSTANCE_ID=$instance_id" >> "$GITHUB_ENV"
+      - name: Upload and deploy
+        run: |
+          aws s3 cp release.tar.gz "s3://$AWS_DEPLOY_BUCKET/stage/releases/$COMMIT_SHA/$RELEASE_CHECKSUM.tar.gz" --only-show-errors
+          jq -n '{CommitSha: [env.COMMIT_SHA], ReleaseChecksum: [env.RELEASE_CHECKSUM]}' > ssm-parameters.json
+          command_id=$(aws ssm send-command --instance-ids "$AWS_INSTANCE_ID" --document-name "$AWS_DEPLOY_DOCUMENT" --parameters file://ssm-parameters.json --timeout-seconds 900 --query 'Command.CommandId' --output text)
+          echo "SSM command: $command_id" >> "$GITHUB_STEP_SUMMARY"
+          for _ in $(seq 1 360); do
+            status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$AWS_INSTANCE_ID" --query Status --output text 2>/dev/null || true)
+            case "$status" in
+              Success) break ;;
+              Failed|Cancelled|TimedOut|Cancelling)
+                aws ssm get-command-invocation --command-id "$command_id" --instance-id "$AWS_INSTANCE_ID" --query '{status:Status,output:StandardOutputContent,error:StandardErrorContent}'
+                exit 1
+                ;;
+            esac
+            sleep 5
+          done
+          test "$status" = Success
+      - name: Check HTTPS
+        run: |
+          public_ip=$(aws ec2 describe-instances --instance-ids "$AWS_INSTANCE_ID" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
+          for host in "$STAGE_HOST" "$public_ip"; do
+            for _ in $(seq 1 60); do
+              status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "https://$host/api/health" || true)
+              [[ "$status" == 204 ]] && break
+              sleep 5
+            done
+            if [[ "$status" != 204 ]]; then
+              echo "::error::https://$host/api/health returned $status, expected 204. Check DNS and the Caddy logs"
+              exit 1
+            fi
+          done
+          redirect=$(curl --silent --output /dev/null --write-out '%{redirect_url}' --max-time 10 "http://$STAGE_HOST/api/health")
+          test "$redirect" = "https://$STAGE_HOST/api/health"
+      - name: Record release
+        run: |
+          jq -n '{
+            commitSha: env.COMMIT_SHA,
+            releaseChecksum: env.RELEASE_CHECKSUM,
+            imageChecksum: env.IMAGE_CHECKSUM,
+            imageDigest: env.IMAGE_DIGEST,
+            releaseObject: "s3://\(env.AWS_DEPLOY_BUCKET)/stage/releases/\(env.COMMIT_SHA)/\(env.RELEASE_CHECKSUM).tar.gz",
+            runUrl: "\(env.GITHUB_SERVER_URL)/\(env.GITHUB_REPOSITORY)/actions/runs/\(env.GITHUB_RUN_ID)"
+          }' > stage-release.json
+          {
+            printf 'Deployed to https://%s\n\n' "$STAGE_HOST"
+            printf '```json\n%s\n```\n' "$(cat stage-release.json)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      # Same lifetime as the archive in S3, Prod promotion reads both.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage-release
+          path: stage-release.json
+          retention-days: 30
+          if-no-files-found: error

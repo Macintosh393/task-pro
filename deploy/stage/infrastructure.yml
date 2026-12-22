@@ -1,0 +1,383 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: TaskPro Stage - EC2, private release bucket, SSM deploy document and GitHub OIDC deploy role
+
+Parameters:
+  ImageId:
+    Type: AWS::EC2::Image::Id
+    Description: >-
+      Amazon Linux 2023 x86_64 AMI. Pinned on purpose - changing it replaces the
+      instance together with the Stage database.
+  InstanceType:
+    Type: String
+    Default: t3.micro
+  GitHubSubject:
+    Type: String
+    Default: repo:Macintosh393@148985898/task-pro@1407543598:environment:stage
+    Description: Exact OIDC subject of the GitHub Environment that may deploy to Stage
+  ReleaseRetentionDays:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: How long a release stays available for promotion to Prod
+
+Resources:
+  ReleaseBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub taskpro-stage-deploy-${AWS::AccountId}-${AWS::Region}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-stage-releases
+            Status: Enabled
+            Prefix: stage/releases/
+            ExpirationInDays: !Ref ReleaseRetentionDays
+          - Id: abort-incomplete-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+      Tags:
+        - Key: Environment
+          Value: stage
+
+  ReleaseBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ReleaseBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyUnencryptedTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt ReleaseBucket.Arn
+              - !Sub ${ReleaseBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  # Default VPC, because no VpcId is set.
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: taskpro-stage
+      GroupDescription: TaskPro Stage - public HTTP and HTTPS only
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: HTTP redirect and ACME validation
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: HTTPS
+      Tags:
+        - Key: Name
+          Value: taskpro-stage
+        - Key: Environment
+          Value: stage
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: TaskProStageInstance
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: ReadStageReleases
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub ${ReleaseBucket.Arn}/stage/releases/*
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: TaskProStageInstance
+      Roles:
+        - !Ref InstanceRole
+
+  Instance:
+    Type: AWS::EC2::Instance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds:
+        - !GetAtt SecurityGroup.GroupId
+      CreditSpecification:
+        CPUCredits: standard
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: 8
+            Encrypted: true
+            DeleteOnTermination: true
+      PropagateTagsToVolumeOnCreation: true
+      Tags:
+        - Key: Name
+          Value: taskpro-stage
+        - Key: Environment
+          Value: stage
+      # Runs once, on the first boot. Secrets are generated on the server and never printed.
+      UserData:
+        Fn::Base64: !Join
+          - ''
+          - - "#!/bin/bash\n"
+            - !Sub "RELEASE_BUCKET=${ReleaseBucket}\nRELEASE_REGION=${AWS::Region}\n"
+            - |
+              set -euo pipefail
+
+              COMPOSE_VERSION=v5.8.1
+              COMPOSE_SHA256=cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
+
+              if [[ ! -f /swapfile ]]; then
+                dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none
+                chmod 0600 /swapfile
+                mkswap /swapfile
+                echo '/swapfile none swap sw 0 0' >> /etc/fstab
+              fi
+              swapon -a
+
+              dnf install -y docker
+              compose_plugin=/usr/local/lib/docker/cli-plugins/docker-compose
+              install -d -m 0755 "$(dirname "$compose_plugin")"
+              curl --fail --silent --show-error --location --retry 5 --output "$compose_plugin" \
+                "https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-x86_64"
+              echo "$COMPOSE_SHA256  $compose_plugin" | sha256sum --check
+              chmod 0755 "$compose_plugin"
+
+              install -d -m 0755 /opt/taskpro /opt/taskpro/releases
+              printf 'RELEASE_BUCKET=%s\nRELEASE_REGION=%s\n' "$RELEASE_BUCKET" "$RELEASE_REGION" > /opt/taskpro/release-source.env
+
+              if [[ ! -f /opt/taskpro/.env ]]; then
+                (
+                  umask 077
+                  cat > /opt/taskpro/.env <<ENV
+              PUBLIC_IP=
+              POSTGRES_USER=taskpro
+              POSTGRES_DB=taskpro
+              POSTGRES_PASSWORD=$(openssl rand -hex 32)
+              POSTGRES_ADMIN_PASSWORD=$(openssl rand -hex 32)
+              JWT_SECRET=$(openssl rand -hex 32)
+              ACCESS_TOKEN_TTL_MINUTES=15
+              REFRESH_TOKEN_TTL_DAYS=1
+              ENV
+                )
+              fi
+
+              cat > /opt/taskpro/update-public-ip.sh <<'SCRIPT'
+              #!/usr/bin/env bash
+              set -euo pipefail
+              metadata=http://169.254.169.254/latest
+              token=$(curl --fail --silent --show-error --retry 10 --retry-all-errors --max-time 5 \
+                --request PUT --header 'X-aws-ec2-metadata-token-ttl-seconds: 60' "$metadata/api/token")
+              public_ip=$(curl --fail --silent --show-error --retry 10 --retry-all-errors --max-time 5 \
+                --header "X-aws-ec2-metadata-token: $token" "$metadata/meta-data/public-ipv4")
+              [[ "$public_ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || exit 1
+              sed -i "s/^PUBLIC_IP=.*/PUBLIC_IP=$public_ip/" /opt/taskpro/.env
+              SCRIPT
+
+              cat > /opt/taskpro/refresh-proxy.sh <<'SCRIPT'
+              #!/usr/bin/env bash
+              set -euo pipefail
+              exec 9>/opt/taskpro/deploy.lock
+              flock -w 900 9
+              [[ -f /opt/taskpro/current/release.env ]] || exit 0
+              source /opt/taskpro/current/release.env
+              export RELEASE_SHA
+              docker compose --project-name taskpro --env-file /opt/taskpro/.env \
+                -f /opt/taskpro/current/compose.yml up -d --no-deps proxy
+              SCRIPT
+
+              cat > /opt/taskpro/launch-release.sh <<'SCRIPT'
+              #!/usr/bin/env bash
+              set -euo pipefail
+              commit_sha=${1:?commit SHA required}
+              release_checksum=${2:?release checksum required}
+              [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid commit SHA' >&2; exit 2; }
+              [[ "$release_checksum" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid release checksum' >&2; exit 2; }
+              [[ -f /opt/taskpro/bootstrap-complete ]] || { echo 'Server bootstrap is not complete' >&2; exit 1; }
+              source /opt/taskpro/release-source.env
+              exec 8>/opt/taskpro/launch.lock
+              flock -w 900 8
+              incoming=$(mktemp -d /opt/taskpro/incoming.XXXXXXXX)
+              trap 'rm -rf -- "$incoming"' EXIT
+              aws s3 cp "s3://$RELEASE_BUCKET/stage/releases/$commit_sha/$release_checksum.tar.gz" \
+                "$incoming/release.tar.gz" --region "$RELEASE_REGION" --only-show-errors
+              echo "$release_checksum  $incoming/release.tar.gz" | sha256sum --check --status \
+                || { echo 'Release checksum mismatch' >&2; exit 1; }
+              expected='Caddyfile
+              compose.yml
+              deploy.sh
+              image.tar.gz
+              init-db.sh
+              taskpro-watchdog.service
+              taskpro-watchdog.timer
+              watchdog.sh'
+              [[ "$(tar -tzf "$incoming/release.tar.gz" | LC_ALL=C sort)" == "$expected" ]] \
+                || { echo 'Unexpected files in the release archive' >&2; exit 1; }
+              types=$(tar -tvzf "$incoming/release.tar.gz" | cut -c 1 | sort -u)
+              [[ "$types" == '-' ]] || { echo 'Release archive must contain regular files only' >&2; exit 1; }
+              release_dir=/opt/taskpro/releases/$commit_sha
+              install -d -m 0755 "$release_dir"
+              tar -xzf "$incoming/release.tar.gz" -C "$release_dir" --no-same-owner
+              rm -rf -- "$incoming"
+              bash "$release_dir/deploy.sh" "$commit_sha"
+              SCRIPT
+              chmod 0755 /opt/taskpro/*.sh
+
+              cat > /etc/systemd/system/taskpro-public-ip.service <<'UNIT'
+              [Unit]
+              Description=Store the current public IPv4 for the TaskPro proxy
+              Wants=network-online.target
+              After=network-online.target
+              Before=docker.service
+
+              [Service]
+              Type=oneshot
+              ExecStart=/opt/taskpro/update-public-ip.sh
+
+              [Install]
+              WantedBy=multi-user.target
+              UNIT
+
+              cat > /etc/systemd/system/taskpro-proxy.service <<'UNIT'
+              [Unit]
+              Description=Recreate the TaskPro proxy with the current public IPv4
+              Requires=docker.service
+              After=docker.service taskpro-public-ip.service
+
+              [Service]
+              Type=oneshot
+              ExecStart=/opt/taskpro/refresh-proxy.sh
+
+              [Install]
+              WantedBy=multi-user.target
+              UNIT
+
+              /opt/taskpro/update-public-ip.sh
+              systemctl daemon-reload
+              systemctl enable --now docker
+              systemctl enable taskpro-public-ip.service taskpro-proxy.service
+              docker compose version
+              touch /opt/taskpro/bootstrap-complete
+
+  DeployDocument:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: TaskProStageDeploy
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '2.2'
+        description: Deploy a checked TaskPro release to Stage
+        parameters:
+          CommitSha:
+            type: String
+            description: Full commit SHA of the release
+            allowedPattern: '^[0-9a-f]{40}$'
+          ReleaseChecksum:
+            type: String
+            description: SHA-256 of the release archive
+            allowedPattern: '^[0-9a-f]{64}$'
+        mainSteps:
+          - action: aws:runShellScript
+            name: deploy
+            inputs:
+              timeoutSeconds: '1800'
+              runCommand:
+                - /opt/taskpro/launch-release.sh '{{ CommitSha }}' '{{ ReleaseChecksum }}'
+      Tags:
+        - Key: Environment
+          Value: stage
+
+  # The GitHub OIDC provider already exists in this account, Dev uses the same one.
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: TaskProStageGitHubDeploy
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref GitHubSubject
+      Policies:
+        - PolicyName: DeployStage
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: UploadRelease
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:AbortMultipartUpload
+                Resource: !Sub ${ReleaseBucket.Arn}/stage/releases/*
+              - Sid: RunDeployDocument
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:document/${DeployDocument}
+                  - !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}
+              # These two read actions do not support resource-level permissions.
+              - Sid: ReadDeployResult
+                Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                  - ec2:DescribeInstances
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+
+Outputs:
+  InstanceId:
+    Value: !Ref Instance
+  PublicIp:
+    Description: IPv4 at creation time, it changes after stop/start
+    Value: !GetAtt Instance.PublicIp
+  ReleaseBucketName:
+    Value: !Ref ReleaseBucket
+  DeployRoleArn:
+    Value: !GetAtt DeployRole.Arn
+  DeployDocumentName:
+    Value: !Ref DeployDocument
