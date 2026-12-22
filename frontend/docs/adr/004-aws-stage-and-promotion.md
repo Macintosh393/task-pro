@@ -21,7 +21,7 @@ Dev автоматично отримує кожне оновлення `develop
 
 **Вибір версії.** [Workflow](../../../.github/workflows/deploy-stage.yml) запускається вручну з `main` і приймає повний SHA, який належить `development`. Окремої гілки `staging` немає. Код вибраного commit збирається в job без доступу до AWS; credentials отримує лише наступний job.
 
-**Доступ.** Trust deploy role дозволяє тільки subject GitHub Environment `stage` з immutable owner/repository IDs та audience `sts.amazonaws.com`. Environment обмежений гілкою `main`. Trust на `refs/heads/main` дав би цю role кожному workflow в `main`. Role може записувати у release prefix, викликати один SSM document на одному instance та читати результат.
+**Доступ.** Trust deploy role дозволяє тільки subject GitHub Environment `stage` з immutable owner/repository IDs та audience `sts.amazonaws.com`. Trust окремо вимагає claim `ref` зі значенням `refs/heads/main`, тому role не залежить лише від налаштувань Environment у GitHub. Сам Environment також обмежений гілкою `main`. Trust тільки на гілку дав би цю role кожному workflow в `main`. Actions у workflow зафіксовані за commit SHA. Role може записувати у release prefix, викликати один SSM document на одному instance та читати результат.
 
 **Promotion.** Stage і Prod мають використовувати той самий Docker image. Архів release зберігається в S3 за SHA та checksum 30 днів, тому повторна збірка не замінює перевірену. Успішний запуск публікує artifact `stage-release` з SHA, checksum і image digest. Prod workflow (#111) має перевірити його за ID запуску Stage. ECR дав би pull за digest, але додав би ще один сервіс і відмінність від Dev.
 
@@ -29,7 +29,8 @@ Dev автоматично отримує кожне оновлення `develop
 
 - Commit без `deploy/stage` розгорнути на Stage не можна.
 - Зміни workflow потрібно переносити з `development` у `main`.
-- Обмеження гілки для Environment `stage` налаштовується в GitHub вручну й не перевіряється template.
+- Environment `stage` створюється в GitHub вручну. Запуск Stage deploy з іншої гілки AWS відхилить навіть без обмеження в GitHub.
+- Версії actions оновлюються вручну разом із SHA.
 - Другий постійно запущений EC2 з публічною IPv4 і диском витрачає кредити AWS.
 - Обмеження ADR-003 лишаються: один диск, один локальний dump, ручне оновлення DNS після stop/start, без автоматичного rollback міграцій.
 

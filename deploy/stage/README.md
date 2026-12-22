@@ -64,7 +64,7 @@ Stage повторює основу [Dev](../dev/README.md) на окремом�
 
 7. У Namecheap додати record `A`, host `stage`, значення `PublicIp` з outputs. Не додавати `AAAA`. Зробити це до першого deploy, щоб ACME validation дійшла до Caddy.
 
-8. У GitHub → Settings → Environments створити `stage`. У **Deployment branches and tags** вибрати **Selected branches and tags** і додати лише `main`. Без цього обмеження workflow з будь-якої гілки міг би отримати Stage role. Secrets і variables не потрібні.
+8. У GitHub → Settings → Environments створити `stage`. У **Deployment branches and tags** вибрати **Selected branches and tags** і додати лише `main`. AWS також перевіряє гілку: role видається лише для Environment `stage` і `refs/heads/main`. Secrets і variables не потрібні.
 
 Bootstrap створює `/opt/taskpro/.env` з правами `0600` та власними випадковими паролями БД і JWT secret. Вони генеруються на сервері й не потрапляють у template, outputs чи логи. Необов'язкові змінні, наприклад SMTP для Need help, додаються в цей файл вручну [так само, як у Dev](../dev/README.md), і діють з наступного deploy.
 
@@ -115,19 +115,25 @@ cat /opt/taskpro/current/release.env
 - **App не став healthy**: контейнер уже нової версії, Stage може не відповідати. Запустити workflow з останнім справним SHA, якщо його код сумісний із поточною схемою БД.
 - **Не пройшла лише перевірка HTTPS**: release вже встановлено. Перевірити DNS та логи proxy, потім повторити запуск.
 
-Автоматичного rollback міграцій немає. Перед кожною міграцією зберігається один dump `/opt/taskpro/backups/before-deploy.sql.gz`, наступний deploy його замінює. Тому перед повторною спробою скопіювати потрібний dump під іншою назвою. Відновлення повертає всі дані до моменту dump:
+Автоматичного rollback міграцій немає. Перед міграцією зберігається один dump `/opt/taskpro/backups/before-deploy.sql.gz`, наступний deploy його замінює, а під час першого deploy він не створюється. Тому перед повторною спробою скопіювати потрібний dump під іншою назвою.
+
+### Відновлення з dump
+
+Відновлення повертає всі дані до моменту dump. Спочатку визначити, з якою версією вони далі працюватимуть.
+
+**Лишити поточний release.** Після відновлення script виконує міграції цього release і запускає app:
 
 ```sh
-sudo -i
-source /opt/taskpro/current/release.env
-export RELEASE_SHA
-compose=(docker compose --project-name taskpro --env-file /opt/taskpro/.env -f /opt/taskpro/current/compose.yml)
-"${compose[@]}" stop app
-"${compose[@]}" exec -T db dropdb -U postgres taskpro
-"${compose[@]}" exec -T db createdb -U postgres -O taskpro taskpro
-gzip -dc /opt/taskpro/backups/before-deploy.sql.gz | "${compose[@]}" exec -T db psql -U postgres -d taskpro -v ON_ERROR_STOP=1 -q
-"${compose[@]}" up -d --wait app
+sudo /opt/taskpro/restore-dump.sh /opt/taskpro/backups/before-deploy.sql.gz
 ```
+
+**Повернути попередній release.** Відновити дані, лишивши app зупиненим, потім запустити **Deploy stage** з попереднім SHA:
+
+```sh
+sudo /opt/taskpro/restore-dump.sh /opt/taskpro/backups/before-deploy.sql.gz --leave-stopped
+```
+
+Script перевіряє dump до будь-яких змін, зберігає поточні дані в `backups/before-restore-<час>.sql.gz` і завантажує dump в окрему БД. Поточна БД замінюється лише після успішного завантаження; якщо воно не вдалося, app запускається зі старими даними. Копії `before-restore-*` автоматично не видаляються, зайві прибрати вручну.
 
 Dump лежить на тому самому диску, що й БД. Він не захищає від втрати EC2 чи EBS.
 

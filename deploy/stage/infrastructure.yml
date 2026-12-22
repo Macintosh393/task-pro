@@ -256,6 +256,62 @@ Resources:
               rm -rf -- "$incoming"
               bash "$release_dir/deploy.sh" "$commit_sha"
               SCRIPT
+              cat > /opt/taskpro/restore-dump.sh <<'SCRIPT'
+              #!/usr/bin/env bash
+              # Usage: restore-dump.sh DUMP [--leave-stopped]
+              # The current data stays in place until the dump has been loaded completely.
+              set -euo pipefail
+              dump=${1:?path to a .sql.gz dump required}
+              mode=${2:-}
+              [[ -z "$mode" || "$mode" == --leave-stopped ]] || { echo "Unknown option: $mode" >&2; exit 2; }
+              [[ "$EUID" == 0 ]] || { echo 'Run as root' >&2; exit 2; }
+              [[ -s "$dump" ]] || { echo "Dump not found or empty: $dump" >&2; exit 1; }
+              gzip --test "$dump"
+              [[ "$(gzip -dc "$dump" | tail -n 20)" == *'PostgreSQL database dump complete'* ]] \
+                || { echo 'The dump is incomplete' >&2; exit 1; }
+              exec 9>/opt/taskpro/deploy.lock
+              flock -n 9 || { echo 'A deploy is running, try again later' >&2; exit 1; }
+              source /opt/taskpro/current/release.env
+              export RELEASE_SHA
+              compose=(docker compose --project-name taskpro --env-file /opt/taskpro/.env -f /opt/taskpro/current/compose.yml)
+              db() { "${compose[@]}" exec -T db "$@"; }
+              backup=/opt/taskpro/backups/before-restore-$(date -u +%Y%m%dT%H%M%SZ).sql.gz
+              swapped=false
+              on_exit() {
+                result=$?
+                trap - EXIT
+                if (( result != 0 )) && [[ "$swapped" == false ]]; then
+                  rm -f "$backup.tmp"
+                  echo 'Restore failed, the current data is unchanged. Starting the app again.' >&2
+                  "${compose[@]}" start app || true
+                elif (( result != 0 )); then
+                  echo 'The data is restored, but the app did not start. Check its logs.' >&2
+                fi
+                exit "$result"
+              }
+              trap on_exit EXIT
+              "${compose[@]}" stop app
+              install -d -m 0700 /opt/taskpro/backups
+              db pg_dump -U postgres taskpro | gzip > "$backup.tmp"
+              mv "$backup.tmp" "$backup"
+              echo "Current data saved to $backup"
+              db dropdb -U postgres --if-exists taskpro_restore
+              db dropdb -U postgres --if-exists taskpro_old
+              db createdb -U postgres -O taskpro taskpro_restore
+              gzip -dc "$dump" | db psql -U postgres -d taskpro_restore -v ON_ERROR_STOP=1 -q > /dev/null
+              db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q --single-transaction \
+                -c 'ALTER DATABASE taskpro RENAME TO taskpro_old' \
+                -c 'ALTER DATABASE taskpro_restore RENAME TO taskpro'
+              swapped=true
+              db dropdb -U postgres taskpro_old
+              if [[ "$mode" == --leave-stopped ]]; then
+                echo 'Restored. The app is stopped, now deploy the SHA that matches this dump.'
+                exit 0
+              fi
+              "${compose[@]}" run --rm --no-deps app node node_modules/typeorm/cli.js -d dist/data-source.js migration:run
+              "${compose[@]}" up -d --wait --wait-timeout 180 app
+              echo "Restored, the app runs release $RELEASE_SHA"
+              SCRIPT
               chmod 0755 /opt/taskpro/*.sh
 
               cat > /etc/systemd/system/taskpro-public-ip.service <<'UNIT'
@@ -341,6 +397,7 @@ Resources:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
                 token.actions.githubusercontent.com:sub: !Ref GitHubSubject
+                token.actions.githubusercontent.com:ref: refs/heads/main
       Policies:
         - PolicyName: DeployStage
           PolicyDocument:
