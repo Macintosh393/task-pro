@@ -1,5 +1,6 @@
 import { Button, IconButton } from '../../ui';
 import { DeleteCardAction } from '../../../features/cards/components/DeleteCardAction';
+import { MoveCardAction } from '../../../features/cards/components/MoveCardAction';
 import { BoardCard } from '../cards/BoardCard';
 import type { WorkspaceColumn as Column } from '../workspace-types';
 
@@ -75,6 +76,15 @@ export function WorkspaceColumn({ column, onEdit, onDelete, onAddCard }: Workspa
               key={card.id}
               {...card}
               today={cards.today}
+              moveAction={
+                cards.destinations && (
+                  <MoveCardAction
+                    card={card}
+                    scope={cards.scope}
+                    destinations={cards.destinations}
+                  />
+                )
+              }
               deleteAction={<DeleteCardAction card={card} scope={cards.scope} />}
             />
           ))}

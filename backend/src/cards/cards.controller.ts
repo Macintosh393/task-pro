@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -13,6 +13,7 @@ import {
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { CardsService } from './cards.service.js';
 import { CreateCardDto } from './dto/create-card.dto.js';
+import { MoveCardDto } from './dto/move-card.dto.js';
 import { Card } from './entities/card.entity.js';
 
 @ApiBearerAuth()
@@ -43,6 +44,19 @@ export class CardsController {
     @Param('columnId', ParseUUIDPipe) columnId: string,
   ): Promise<Card[]> {
     return this.cardsService.findAll(userId, boardId, columnId);
+  }
+
+  @Patch(':cardId/move')
+  @HttpCode(204)
+  @ApiNoContentResponse({ description: 'Card moved to the end of another column on the same board' })
+  async move(
+    @CurrentUser('sub') userId: string,
+    @Param('boardId', ParseUUIDPipe) boardId: string,
+    @Param('columnId', ParseUUIDPipe) columnId: string,
+    @Param('cardId', ParseUUIDPipe) cardId: string,
+    @Body() dto: MoveCardDto,
+  ): Promise<void> {
+    await this.cardsService.move(userId, boardId, columnId, cardId, dto.targetColumnId);
   }
 
   @Delete(':cardId')

@@ -140,6 +140,11 @@ export function HomePage() {
                       ),
                       today,
                       scope: { userId, boardId: openBoardId, columnId: column.id },
+                      destinations: boardColumns.filter(
+                        (destination) =>
+                          destination.id !== column.id &&
+                          !columnDeletion.isDeleting(destination.id),
+                      ),
                       filtered: priorityFilter !== 'all',
                     }
                   : cardsQuery.isError

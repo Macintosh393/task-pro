@@ -17,7 +17,11 @@ describe('Cards API', () => {
   const ownerId = randomUUID();
   const boardId = randomUUID();
   const columnId = randomUUID();
+  const targetColumnId = randomUUID();
+  const otherBoardId = randomUUID();
+  const foreignColumnId = randomUUID();
   const route = `/boards/${boardId}/columns/${columnId}/cards`;
+  const targetRoute = `/boards/${boardId}/columns/${targetColumnId}/cards`;
   const payload = { title: 'First card', description: 'Task details' };
   const cards: Card[] = [];
   let app: INestApplication<App>;
@@ -25,7 +29,12 @@ describe('Cards API', () => {
   let otherToken: string;
 
   const ownsColumn = (owner: string, board: string, column: string) =>
-    owner === ownerId && board === boardId && column === columnId;
+    owner === ownerId &&
+    ((board === boardId && [columnId, targetColumnId].includes(column)) ||
+      (board === otherBoardId && column === foreignColumnId));
+
+  const findCard = (where: { id: string; columnId: string }) =>
+    cards.find((card) => card.id === where.id && card.columnId === where.columnId);
 
   const manager = {
     createQueryBuilder: () => {
@@ -34,12 +43,15 @@ describe('Cards API', () => {
         setLock: () => query,
         where: (_condition: string, scope: { userId: string; boardId: string; columnId: string }) => ({
           ...query,
-          getOne: () => (ownsColumn(scope.userId, scope.boardId, scope.columnId) ? { id: columnId } : null),
+          getOne: () => (ownsColumn(scope.userId, scope.boardId, scope.columnId) ? { id: scope.columnId } : null),
         }),
       };
       return query;
     },
-    maximum: () => cards.at(-1)?.position ?? null,
+    maximum: (_entity: typeof Card, _field: string, where: { columnId: string }) => {
+      const positions = cards.filter((card) => card.columnId === where.columnId).map((card) => card.position);
+      return positions.length ? Math.max(...positions) : null;
+    },
     create: (_entity: typeof Card, values: Partial<Card>) => Object.assign(new Card(), values),
     save: (card: Card) => {
       const saved = Object.assign(card, { id: randomUUID() });
@@ -52,13 +64,25 @@ describe('Cards API', () => {
       cards.splice(index, 1);
       return { affected: 1 };
     },
+    update: (
+      _entity: typeof Card,
+      where: { id: string; columnId: string },
+      values: Pick<Card, 'columnId' | 'position'>,
+    ) => {
+      const card = findCard(where);
+      if (!card) return { affected: 0 };
+      Object.assign(card, values);
+      return { affected: 1 };
+    },
     find: (
       _entity: typeof Card,
       options: { where: { column: { id: string; board: { id: string; userId: string } } }; order: object },
     ) => {
       const { id, board } = options.where.column;
       expect(options.order).toEqual({ position: 'ASC' });
-      return ownsColumn(board.userId, board.id, id) ? cards : [];
+      return ownsColumn(board.userId, board.id, id)
+        ? cards.filter((card) => card.columnId === id).sort((a, b) => a.position - b.position)
+        : [];
     },
   };
 
@@ -148,5 +172,36 @@ describe('Cards API', () => {
     await server.get(route).auth(token, { type: 'bearer' }).expect(200, [second.body]);
     await server.delete(secondPath).auth(token, { type: 'bearer' }).expect(204, '');
     await server.get(route).auth(token, { type: 'bearer' }).expect(200, []);
+  });
+
+  it('moves a card to the end of another column and preserves the other cards', async () => {
+    const server = request(app.getHttpServer());
+    const create = (path: string) => server.post(path).auth(token, { type: 'bearer' }).send(payload).expect(201);
+    const moved = await create(route);
+    const retained = await create(route);
+    const existing = await create(targetRoute);
+    await server
+      .patch(`${route}/${moved.body.id}/move`)
+      .auth(token, { type: 'bearer' })
+      .send({ targetColumnId: targetColumnId.toUpperCase() })
+      .expect(204, '');
+    await server.get(route).auth(token, { type: 'bearer' }).expect(200, [retained.body]);
+    await server
+      .get(targetRoute)
+      .auth(token, { type: 'bearer' })
+      .expect(200, [existing.body, { ...moved.body, columnId: targetColumnId, position: 1 }]);
+  });
+
+  it('rejects unauthenticated, foreign, same-column and invalid moves without changing the card', async () => {
+    const server = request(app.getHttpServer());
+    const created = await server.post(route).auth(token, { type: 'bearer' }).send(payload).expect(201);
+    const path = `${route}/${created.body.id}/move`;
+    await server.patch(path).send({ targetColumnId }).expect(401);
+    await server.patch(path).auth(otherToken, { type: 'bearer' }).send({ targetColumnId }).expect(404);
+    await server.patch(path).auth(token, { type: 'bearer' }).send({ targetColumnId: foreignColumnId }).expect(404);
+    await server.patch(path).auth(token, { type: 'bearer' }).send({ targetColumnId: columnId }).expect(400);
+    await server.patch(path).auth(token, { type: 'bearer' }).send({ targetColumnId: 'invalid' }).expect(400);
+    await server.get(route).auth(token, { type: 'bearer' }).expect(200, [created.body]);
+    await server.get(targetRoute).auth(token, { type: 'bearer' }).expect(200, []);
   });
 });
